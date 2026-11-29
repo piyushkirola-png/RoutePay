@@ -1,8 +1,8 @@
-# Zorik: foundation build
+# RoutePay: foundation build
 
 Static UPI QR payment collection platform. One React site with an Admin panel and a Merchant panel, and a Node API that turns bank alert emails (and forwarded SMS) into transactions.
 
-Unzip so you end up with `Zorik/fintech-backend` and `Zorik/fintech-frontend` (merge into your existing folders).
+Unzip so you end up with `RoutePay/fintech-backend` and `RoutePay/fintech-frontend` (merge into your existing folders).
 
 ## What you need
 

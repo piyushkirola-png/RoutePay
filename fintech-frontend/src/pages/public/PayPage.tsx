@@ -214,11 +214,11 @@ function Shell({ children }: { children: React.ReactNode }) {
             <div className="mx-auto w-full max-w-md space-y-4">
                 <div className="flex items-center justify-center gap-2 pb-2">
                     <span className="grid h-9 w-9 place-items-center rounded-md bg-primary text-primary-foreground font-bold">F</span>
-                    <span className="text-base font-semibold">Zorik Pay</span>
+                    <span className="text-base font-semibold">RoutePay Pay</span>
                 </div>
                 {children}
                 <p className="text-center text-xs text-muted-foreground">
-                    Secure UPI payment · Powered by Zorik
+                    Secure UPI payment · Powered by RoutePay
                 </p>
             </div>
         </div>

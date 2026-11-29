@@ -27,7 +27,7 @@ export default function ApiDocs() {
             <p>2. Send it as a bearer token in the <code className="rounded bg-muted px-1">Authorization</code> header on every request.</p>
             <p>3. Requests only ever return your own transactions. Amounts are strings in rupees with two decimals.</p>
             <p className="text-muted-foreground">Base URL: <code className="rounded bg-muted px-1">{base}</code></p>
-            <p className="text-muted-foreground">Payments are recorded when the bank's alert reaches Zorik, so a payment can appear a short while after the customer pays.</p>
+            <p className="text-muted-foreground">Payments are recorded when the bank's alert reaches RoutePay, so a payment can appear a short while after the customer pays.</p>
           </CardContent>
         </Card>
 

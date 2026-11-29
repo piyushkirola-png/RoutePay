@@ -49,7 +49,7 @@ export default function AppShell({ role }: { role: 'ADMIN' | 'MERCHANT' }) {
             <Wallet className="h-4 w-4" />
           </span>
           <div>
-            <p className="text-base font-bold leading-none text-white">Zorik</p>
+            <p className="text-base font-bold leading-none text-white">RoutePay</p>
             <p className="mt-1 text-xs opacity-70">{role === 'ADMIN' ? 'Admin panel' : 'Merchant panel'}</p>
           </div>
         </div>
@@ -89,7 +89,7 @@ export default function AppShell({ role }: { role: 'ADMIN' | 'MERCHANT' }) {
             <Menu className="h-5 w-5" />
           </button>
           <BookOpen className="hidden" />
-          <span className="font-bold">Zorik</span>
+          <span className="font-bold">RoutePay</span>
         </header>
         <main className="mx-auto max-w-7xl p-4 md:p-8">
           <Outlet />

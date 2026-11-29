@@ -28,7 +28,7 @@ export default function Login() {
           <span className="grid h-9 w-9 place-items-center rounded-md bg-primary text-primary-foreground">
             <Wallet className="h-5 w-5" />
           </span>
-          <span className="text-xl font-bold text-white">Zorik</span>
+          <span className="text-xl font-bold text-white">RoutePay</span>
         </div>
         <div>
           <h2 className="max-w-md text-3xl font-bold leading-tight text-white">Every UPI payment, matched to the right merchant.</h2>

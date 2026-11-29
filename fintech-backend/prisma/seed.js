@@ -7,7 +7,7 @@ const hash = (p) => argon2.hash(p, { type: argon2.argon2id });
 
 async function main() {
   const email = (
-    process.env.SEED_ADMIN_EMAIL ?? "admin@Zorik.local"
+    process.env.SEED_ADMIN_EMAIL ?? "admin@RoutePay.local"
   ).toLowerCase();
   const password = process.env.SEED_ADMIN_PASSWORD ?? "ChangeMe-Admin-123";
   await prisma.user.upsert({

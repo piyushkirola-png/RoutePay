@@ -1,0 +1,395 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MERCHANT
+}
+
+enum ActiveStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum TxnStatus {
+  SUCCESS
+  FAILED
+}
+
+enum Channel {
+  SMS
+  EMAIL
+}
+
+// Internal processing states (never shown as merchant payment status)
+enum NotifStatus {
+  RECEIVED
+  PROCESSING
+  MATCHED
+  UNMATCHED
+  NEEDS_REVIEW
+  DUPLICATE
+  IGNORED
+  PARSE_FAILED
+}
+
+enum AttributionMethod {
+  SOURCE_EXCLUSIVE
+  ALLOCATION_WINDOW
+}
+
+enum Confidence {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum AllocationStatus {
+  ACTIVE
+  EXPIRED
+  EXHAUSTED
+  RELEASED
+}
+
+enum PaymentLinkStatus {
+  PENDING
+  PAID
+  EXPIRED
+  CANCELLED
+}
+
+model PaymentLink {
+  id              String            @id @default(uuid())
+  orderId         String
+  merchantId      String
+  merchantQrId    String
+  paymentSourceId String
+  amount          Decimal           @db.Decimal(14, 2)
+  currency        String            @default("INR")
+  deepLink        String
+  expectedVpa     String
+  accountLast4    String?
+  status          PaymentLinkStatus @default(PENDING)
+  expiresAt       DateTime
+  paidAt          DateTime?
+  transactionId   String?           @unique
+  merchant        Merchant          @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  merchantQr      MerchantQR        @relation(fields: [merchantQrId], references: [id], onDelete: Restrict)
+  paymentSource   PaymentSource     @relation(fields: [paymentSourceId], references: [id], onDelete: Restrict)
+  transaction     Transaction?      @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@unique([merchantId, orderId])
+  @@index([status, expiresAt])
+  @@index([merchantQrId, status])
+  @@index([paymentSourceId, status, createdAt])
+}
+
+model User {
+  id           String       @id @default(uuid())
+  email        String       @unique
+  passwordHash String
+  role         Role
+  status       ActiveStatus @default(ACTIVE)
+  // One login per merchant. NULL for ADMIN.
+  merchantId   String?      @unique
+  merchant     Merchant?    @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  sessions     Session[]
+  lastLoginAt  DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+}
+
+model Session {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Merchant {
+  id           String                  @id @default(uuid())
+  code         String                  @unique
+  name         String
+  status       ActiveStatus            @default(ACTIVE)
+  user         User?
+  profile      BusinessProfile?
+  qrs          MerchantQR[]
+  sourceLinks  MerchantPaymentSource[]
+  allocations  QRAllocation[]
+  transactions Transaction[]
+  apiKeys      ApiKey[]
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+
+  paymentLinks    PaymentLink[]
+}
+
+model BusinessProfile {
+  id            String   @id @default(uuid())
+  merchantId    String   @unique
+  businessName  String
+  businessEmail String?
+  contactNumber String?
+  address       String?
+  extra         Json?
+  merchant      Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+// Never store full account numbers.
+model BankAccount {
+  id           String          @id @default(uuid())
+  label        String
+  bankName     String
+  accountLast4 String
+  status       ActiveStatus    @default(ACTIVE)
+  sources      PaymentSource[]
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+}
+
+// A receiving handle (VPA) under a bank account.
+model PaymentSource {
+  id            String                  @id @default(uuid())
+  bankAccountId String
+  vpa           String                  @unique
+  displayName   String?
+  status        ActiveStatus            @default(ACTIVE)
+  bankAccount   BankAccount             @relation(fields: [bankAccountId], references: [id], onDelete: Restrict)
+  merchantLinks MerchantPaymentSource[]
+  qrs           MerchantQR[]
+  transactions  Transaction[]
+  notifications PaymentNotification[]
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+
+  paymentLinks    PaymentLink[]
+
+  @@index([bankAccountId])
+}
+
+// Many-to-many with validity window: a source can be exclusive to one merchant or shared.
+model MerchantPaymentSource {
+  id              String        @id @default(uuid())
+  merchantId      String
+  paymentSourceId String
+  validFrom       DateTime      @default(now())
+  validTo         DateTime?
+  merchant        Merchant      @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  paymentSource   PaymentSource @relation(fields: [paymentSourceId], references: [id], onDelete: Restrict)
+  createdAt       DateTime      @default(now())
+
+  @@index([paymentSourceId, validFrom, validTo])
+  @@index([merchantId])
+}
+
+model MerchantQR {
+  id              String           @id @default(uuid())
+  name            String           @unique
+  qrIdentifier    String           @unique
+  merchantId      String
+  paymentSourceId String?
+  imageKey        String
+  imageSha256     String
+  mimeType        String
+  sizeBytes       Int
+  status          ActiveStatus     @default(ACTIVE)
+  usageCount      Int              @default(0)
+  merchant        Merchant         @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  paymentSource   PaymentSource?   @relation(fields: [paymentSourceId], references: [id], onDelete: SetNull)
+  config          QRConfiguration?
+  allocations     QRAllocation[]
+  transactions    Transaction[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  paymentLinks    PaymentLink[]
+
+  @@index([merchantId, status])
+  @@index([paymentSourceId])
+}
+
+// Platform-side controls only. The underlying UPI QR never technically expires.
+model QRConfiguration {
+  id              String     @id @default(uuid())
+  merchantQrId    String     @unique
+  durationSeconds Int
+  maxTransactions Int
+  merchantQr      MerchantQR @relation(fields: [merchantQrId], references: [id], onDelete: Cascade)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+}
+
+// Table is ready; the allocation WORKFLOW is intentionally not built (not finalised).
+model QRAllocation {
+  id              String           @id @default(uuid())
+  merchantQrId    String
+  merchantId      String
+  allocatedAt     DateTime         @default(now())
+  expiresAt       DateTime
+  maxTransactions Int
+  txnCount        Int              @default(0)
+  status          AllocationStatus @default(ACTIVE)
+  merchantQr      MerchantQR       @relation(fields: [merchantQrId], references: [id], onDelete: Restrict)
+  merchant        Merchant         @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  transactions    Transaction[]
+
+  @@index([merchantQrId, status])
+  @@index([merchantId, allocatedAt])
+}
+
+model NotificationSource {
+  id            String                @id @default(uuid())
+  channel       Channel
+  name          String
+  syncCursor    String?
+  lastSyncAt    DateTime?
+  lastError     String?
+  status        ActiveStatus          @default(ACTIVE)
+  notifications PaymentNotification[]
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+}
+
+model NotificationParser {
+  id             String                @id @default(uuid())
+  name           String
+  bankProvider   String
+  channel        Channel
+  senderPattern  String
+  subjectPattern String?
+  rules          Json
+  version        Int                   @default(1)
+  priority       Int                   @default(100)
+  isActive       Boolean               @default(true)
+  notifications  PaymentNotification[]
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+}
+
+model PaymentNotification {
+  id                String              @id @default(uuid())
+  sourceId          String
+  channel           Channel
+  externalMessageId String
+  rawHash           String
+  rawPayload        String // AES-256-GCM encrypted JSON {subject, body}
+  sender            String?
+  receivedAt        DateTime
+  parserId          String?
+  bankProvider      String?
+  status            NotifStatus         @default(RECEIVED)
+  amount            Decimal?            @db.Decimal(14, 2)
+  upiRef            String?
+  payerVpa          String?
+  payerName         String?
+  txnTimestamp      DateTime?
+  reportedStatus    TxnStatus?
+  receivingVpa      String?
+  paymentSourceId   String?
+  transactionId     String?
+  confidence        Confidence?
+  matchDetail       Json?
+  errorCode         String?
+  errorMessage      String?
+  attempts          Int                 @default(0)
+  processedAt       DateTime?
+  source            NotificationSource  @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  parser            NotificationParser? @relation(fields: [parserId], references: [id], onDelete: SetNull)
+  paymentSource     PaymentSource?      @relation(fields: [paymentSourceId], references: [id], onDelete: SetNull)
+  transaction       Transaction?        @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  @@unique([sourceId, externalMessageId])
+  @@index([rawHash])
+  @@index([upiRef])
+  @@index([status, receivedAt])
+  @@index([transactionId])
+}
+
+model Transaction {
+  id                    String                @id @default(uuid())
+  publicId              String                @unique
+  merchantId            String
+  paymentSourceId       String
+  merchantQrId          String?
+  qrAllocationId        String?
+  amount                Decimal               @db.Decimal(14, 2)
+  status                TxnStatus
+  upiRef                String?
+  payerName             String?
+  payerVpa              String?
+  paidAt                DateTime
+  firstChannel          Channel
+  // hash(paymentSourceId|upiRef) when a UPI ref exists, else a weak fingerprint
+  dedupKey              String                @unique
+  dedupStrength         Confidence
+  attributionMethod     AttributionMethod
+  attributionConfidence Confidence
+  merchant              Merchant              @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  paymentSource         PaymentSource         @relation(fields: [paymentSourceId], references: [id], onDelete: Restrict)
+  merchantQr            MerchantQR?           @relation(fields: [merchantQrId], references: [id], onDelete: SetNull)
+  allocation            QRAllocation?         @relation(fields: [qrAllocationId], references: [id], onDelete: SetNull)
+  notifications         PaymentNotification[]
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  paymentLink     PaymentLink?
+
+  @@index([merchantId, paidAt])
+  @@index([merchantId, status, paidAt])
+  @@index([paymentSourceId, paidAt])
+  @@index([upiRef])
+}
+
+model ApiKey {
+  id         String       @id @default(uuid())
+  merchantId String
+  name       String
+  prefix     String       @unique
+  keyHash    String
+  lastFour   String
+  status     ActiveStatus @default(ACTIVE)
+  lastUsedAt DateTime?
+  expiresAt  DateTime?
+  merchant   Merchant     @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  @@index([merchantId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorType  String
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String?
+  merchantId String?
+  before     Json?
+  after      Json?
+  ip         String?
+  userAgent  String?
+  requestId  String?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([merchantId, createdAt])
+  @@index([createdAt])
+}

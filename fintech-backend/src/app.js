@@ -21,6 +21,8 @@ const { adminNotificationsRouter, adminParsersRouter, adminSourcesRouter } = req
 const { merchantApiKeysRouter } = require('./modules/apiKeys');
 const { merchantProfileRouter } = require('./modules/profile');
 const { adminAuditRouter } = require('./modules/audit');
+const { adminMerchantRatesRouter, merchantRatesRouter } = require('./modules/merchantRates');
+const { adminRoutingRouter } = require('./modules/routing');
 const { apiKeyAuth, publicLimiter } = require('./modules/publicApi');
 
 function createApp() {
@@ -54,6 +56,7 @@ function createApp() {
   merchant.use('/api-keys', merchantApiKeysRouter);
   merchant.use('/qrs', merchantQrRouter);
   merchant.use('/payment-links', merchantPayRouter);
+  merchant.use('/rate', merchantRatesRouter);
   v1.use('/merchant', merchant);
   if (env.FEATURE_API_KEYS)
     v1.use('/public/transactions', publicLimiter, apiKeyAuth, merchantTransactionsRouter);
@@ -72,6 +75,8 @@ function createApp() {
   admin.use('/notification-sources', adminSourcesRouter);
   admin.use('/parsers', adminParsersRouter);
   admin.use('/audit-logs', adminAuditRouter);
+  admin.use('/merchant-rates', adminMerchantRatesRouter);
+  admin.use('/routing', adminRoutingRouter);
   admin.use('/', adminPaymentSourcesRouter);
   v1.use('/admin', admin);
 
@@ -96,6 +101,8 @@ function createApp() {
         });
       if (err.code === 'P2025')
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Record not found' } });
+      if (err.code === 'P2003')
+        return res.status(409).json({ error: { code: 'RECORD_IN_USE', message: 'This record is used by existing payment data and cannot be deleted' } });
     }
     if (err instanceof multer.MulterError) {
       const msg =

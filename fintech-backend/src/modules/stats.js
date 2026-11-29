@@ -58,24 +58,40 @@ merchantDashboardRouter.get(
 );
 
 const adminDashboardRouter = Router();
+const todayRange = () => {
+  const from = new Date(); from.setHours(0, 0, 0, 0);
+  return { from, to: new Date() };
+};
+
+async function twoHourActivity(from, to) {
+  const rows = await prisma.$queryRaw(Prisma.sql`
+    SELECT date_trunc('hour', "paidAt") - ((extract(hour FROM "paidAt")::int % 2) * interval '1 hour') AS bucket, COUNT(*) AS count
+    FROM "Transaction" WHERE "paidAt" >= ${from} AND "paidAt" <= ${to}
+    GROUP BY 1 ORDER BY 1`);
+  return rows.map((r) => ({ time: r.bucket.toISOString(), count: Number(r.count) }));
+}
 adminDashboardRouter.get(
   '/',
   ah(async (_req, res) => {
-    const r = last30();
-    const [merchants, t, recent, series, qrTotal, qrActive, review] = await Promise.all([
-      prisma.merchant.count(),
+    const r = todayRange();
+    const [t, allTime, recent, activity, chargeRows] = await Promise.all([
+      totals(undefined, { gte: r.from, lte: r.to }),
       totals(),
       prisma.transaction.findMany({
+        where: { paidAt: { gte: r.from, lte: r.to } },
         orderBy: { paidAt: 'desc' },
-        take: 8,
+        take: 10,
         select: { id: true, publicId: true, amount: true, status: true, paidAt: true, merchant: { select: { name: true } } },
       }),
-      daily(r.from, r.to),
-      prisma.merchantQR.count(),
-      prisma.merchantQR.count({ where: { status: 'ACTIVE' } }),
-      prisma.paymentNotification.count({ where: { status: { in: ['NEEDS_REVIEW', 'UNMATCHED', 'PARSE_FAILED'] } } }),
+      twoHourActivity(r.from, r.to),
+      prisma.transaction.findMany({ where: { paidAt: { gte: r.from, lte: r.to }, status: 'SUCCESS' }, select: { amount: true, merchant: { select: { rate: true } } } }),
     ]);
-    res.json({ merchants, totals: t, recent, daily: series, qr: { total: qrTotal, active: qrActive, inactive: qrTotal - qrActive }, notificationsNeedingAttention: review });
+    const average = t.success ? Number(t.collected) / t.success : 0;
+    const netCharges = chargeRows.reduce((sum, row) => {
+      const rate = row.merchant.rate;
+      return sum + (rate ? (rate.rateType === 'PERCENTAGE' ? Number(row.amount) * Number(rate.rateValue) / 100 : Number(rate.rateValue)) : 0);
+    }, 0);
+    res.json({ totals: { ...t, currentBalance: allTime.collected, averageCollected: average.toFixed(2), netCharges: netCharges.toFixed(2), successRate: t.total ? ((t.success / t.total) * 100).toFixed(1) : '0.0' }, recent, activity });
   }),
 );
 

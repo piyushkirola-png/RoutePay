@@ -1,7 +1,7 @@
 import { ReactNode, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
-  Bell, BookOpen, Building2, FileCode2, Link2, KeyRound, Landmark, LayoutDashboard, LogOut, Menu, QrCode, Receipt, ScrollText, UserCircle, Store, BarChart3, Wallet,
+  Bell, BookOpen, Building2, FileCode2, Link2, KeyRound, Landmark, LayoutDashboard, LogOut, Menu, QrCode, Receipt, ScrollText, UserCircle, Store, BarChart3, Wallet, BadgeIndianRupee,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
@@ -18,6 +18,7 @@ const ADMIN: Item[] = [
   { to: '/admin/merchants', label: 'Merchants', icon: <Store className={ic} /> },
   { to: '/admin/qr-codes', label: 'QR codes', icon: <QrCode className={ic} /> },
   { to: '/admin/payment-sources', label: 'Payment sources', icon: <Landmark className={ic} /> },
+  { to: '/admin/merchant-rates', label: 'Merchant rates', icon: <BadgeIndianRupee className={ic} /> },
   { to: '/admin/transactions', label: 'Transactions', icon: <Receipt className={ic} /> },
   { to: '/admin/notifications', label: 'Notifications', icon: <Bell className={ic} /> },
   { to: '/admin/parsers', label: 'Parsers', icon: <ScrollText className={ic} /> },
@@ -32,6 +33,7 @@ const MERCHANT: Item[] = [
   { to: '/merchant/api-docs', label: 'API documentation', icon: <FileCode2 className={ic} /> },
   { to: '/merchant/api-keys', label: 'API keys', icon: <KeyRound className={ic} /> },
   { to: '/merchant/business-profile', label: 'Business profile', icon: <Building2 className={ic} /> },
+  { to: '/merchant/rate', label: 'My rate', icon: <BadgeIndianRupee className={ic} /> },
   { to: '/merchant/profile', label: 'My profile', icon: <UserCircle className={ic} /> },
 ];
 
@@ -91,7 +93,7 @@ export default function AppShell({ role }: { role: 'ADMIN' | 'MERCHANT' }) {
           <BookOpen className="hidden" />
           <span className="font-bold">RoutePay</span>
         </header>
-        <main className="mx-auto max-w-7xl p-4 md:p-8">
+        <main className="mx-auto w-full max-w-[96rem] p-4 sm:p-6 lg:p-8">
           <Outlet />
         </main>
       </div>

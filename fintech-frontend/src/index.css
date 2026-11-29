@@ -36,4 +36,13 @@
   body {
     @apply bg-background text-foreground font-sans antialiased;
   }
+  button, input, select, textarea {
+    @apply max-w-full;
+  }
+}
+
+@layer utilities {
+  .table-scroll {
+    @apply overflow-x-auto rounded-md;
+  }
 }

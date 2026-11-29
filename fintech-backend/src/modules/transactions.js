@@ -10,20 +10,26 @@ const filterSchema = pageSchema.extend({
   from: z.preprocess(emptyToUndef, z.string().optional()),
   to: z.preprocess(emptyToUndef, z.string().optional()),
   merchantId: z.preprocess(emptyToUndef, z.string().uuid().optional()),
+  qrId: z.preprocess(emptyToUndef, z.string().uuid().optional()),
+  sourceId: z.preprocess(emptyToUndef, z.string().uuid().optional()),
+  minAmount: z.preprocess(emptyToUndef, z.coerce.number().nonnegative().optional()),
+  maxAmount: z.preprocess(emptyToUndef, z.coerce.number().nonnegative().optional()),
 });
 
 // Merchant-safe projection: no internal matching details.
 const merchantSelect = {
   id: true,
   publicId: true,
-  amount: true,
+  amount: true, paymentSourceId: true,
   status: true,
   payerName: true,
   payerVpa: true,
   upiRef: true,
   paidAt: true,
   firstChannel: true,
-  merchantQr: { select: { name: true } },
+  merchantQr: { select: { id: true, name: true } },
+  paymentLink: { select: { amount: true } },
+  merchant: { select: { rate: true } },
 };
 
 function buildWhere(f, merchantId) {
@@ -32,8 +38,19 @@ function buildWhere(f, merchantId) {
     merchantId: merchantId ?? f.merchantId,
     status: f.status,
     paidAt: dateRange(f.from, f.to),
+    merchantQrId: f.qrId,
+    paymentSourceId: f.sourceId,
+    amount: f.minAmount !== undefined || f.maxAmount !== undefined ? { ...(f.minAmount !== undefined ? { gte: f.minAmount } : {}), ...(f.maxAmount !== undefined ? { lte: f.maxAmount } : {}) } : undefined,
     ...(f.q ? { OR: [ci('publicId'), ci('upiRef'), ci('payerVpa'), ci('payerName')] } : {}),
   };
+}
+
+function withAmounts(t) {
+  const gross = Number(t.amount);
+  const rate = t.merchant?.rate;
+  const fees = rate ? (rate.rateType === 'PERCENTAGE' ? gross * Number(rate.rateValue) / 100 : Number(rate.rateValue)) : 0;
+  const { merchant, ...rest } = t;
+  return { ...rest, requestedAmount: t.paymentLink?.amount ?? t.amount, finalAmount: Math.max(0, gross - fees).toFixed(2), fees: fees.toFixed(2) };
 }
 
 const merchantTransactionsRouter = Router();
@@ -47,7 +64,7 @@ merchantTransactionsRouter.get(
       prisma.transaction.count({ where }),
       prisma.transaction.findMany({ where, select: merchantSelect, orderBy: { paidAt: 'desc' }, skip: (f.page - 1) * f.pageSize, take: f.pageSize }),
     ]);
-    res.json({ total, page: f.page, pageSize: f.pageSize, items });
+    res.json({ total, page: f.page, pageSize: f.pageSize, items: items.map(withAmounts) });
   }),
 );
 
@@ -56,7 +73,7 @@ merchantTransactionsRouter.get(
   ah(async (req, res) => {
     const t = await prisma.transaction.findFirst({ where: { id: req.params.id, merchantId: merchantIdOf(req) }, select: merchantSelect });
     if (!t) throw new AppError(404, 'NOT_FOUND', 'Transaction not found');
-    res.json(t);
+    res.json(withAmounts(t));
   }),
 );
 
@@ -74,10 +91,10 @@ adminTransactionsRouter.get(
         orderBy: { paidAt: 'desc' },
         skip: (f.page - 1) * f.pageSize,
         take: f.pageSize,
-        include: { merchant: { select: { id: true, name: true, code: true } }, merchantQr: { select: { name: true } }, paymentSource: { select: { vpa: true } } },
+        include: { merchant: { select: { id: true, name: true, code: true, rate: true } }, merchantQr: { select: { id: true, name: true } }, paymentSource: { select: { id: true, vpa: true } }, paymentLink: { select: { amount: true } } },
       }),
     ]);
-    res.json({ total, page: f.page, pageSize: f.pageSize, items });
+    res.json({ total, page: f.page, pageSize: f.pageSize, items: items.map(withAmounts) });
   }),
 );
 
@@ -87,9 +104,10 @@ adminTransactionsRouter.get(
     const t = await prisma.transaction.findUnique({
       where: { id: req.params.id },
       include: {
-        merchant: { select: { id: true, name: true, code: true } },
+        merchant: { select: { id: true, name: true, code: true, rate: true } },
         merchantQr: { select: { name: true } },
         paymentSource: { select: { vpa: true } },
+        paymentLink: { select: { amount: true } },
         notifications: {
           orderBy: { receivedAt: 'asc' },
           select: { id: true, channel: true, status: true, receivedAt: true, sender: true, amount: true, upiRef: true, confidence: true, matchDetail: true, parser: { select: { name: true } } },
@@ -97,7 +115,7 @@ adminTransactionsRouter.get(
       },
     });
     if (!t) throw new AppError(404, 'NOT_FOUND', 'Transaction not found');
-    res.json(t);
+    res.json(withAmounts(t));
   }),
 );
 

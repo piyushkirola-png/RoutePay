@@ -5,6 +5,7 @@ const { decrypt, sha256 } = require('../lib/crypto');
 const { env } = require('../config/env');
 const { audit } = require('../common/audit');
 const { applyRules, safeTest } = require('./rules');
+const { currentRoute } = require('../modules/routing');
 
 const WEAK_WINDOW_MS = 5 * 60 * 1000;
 const LINK_MATCH_WINDOW_MS = 30 * 60 * 1000;
@@ -369,11 +370,14 @@ async function processNotification(id) {
   }
   if (merchantIds.length === 1) {
     merchantId = merchantIds[0];
-    const qrs = await prisma.merchantQR.findMany({
-      where: { merchantId, paymentSourceId: source.id, status: 'ACTIVE' },
-      select: { id: true },
-    });
-    if (qrs.length === 1) qrId = qrs[0].id;
+    // Route credits through the active allocation. When its time or transaction
+    // allowance is over, currentRoute closes it and advances to the next QR.
+    const route = await prisma.$transaction((tx) => currentRoute(tx, merchantId, source.id, ts));
+    if (route) {
+      allocationId = route.id;
+      qrId = route.merchantQrId;
+      method = 'ALLOCATION_WINDOW';
+    }
   } else {
     const grace = env.ALLOCATION_GRACE_SECONDS * 1000;
     const allocs = await prisma.qRAllocation.findMany({
@@ -439,6 +443,11 @@ async function processNotification(id) {
           where: { id: allocationId },
           data: { txnCount: { increment: 1 } },
         });
+      if (allocationId) {
+        const allocation = await tx.qRAllocation.findUnique({ where: { id: allocationId } });
+        if (allocation && allocation.txnCount >= allocation.maxTransactions)
+          await tx.qRAllocation.update({ where: { id: allocationId }, data: { status: 'EXHAUSTED' } });
+      }
       await tx.paymentNotification.update({
         where: { id },
         data: {

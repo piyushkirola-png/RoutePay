@@ -62,7 +62,7 @@ merchantQrRouter.get(
     const where = {
       merchantId,
       status: q.status,
-      ...(q.q ? { name: { contains: q.q, mode: 'insensitive' } } : {}),
+      ...(q.q ? { OR: [{ name: { contains: q.q, mode: 'insensitive' } }, { paymentSource: { vpa: { contains: q.q, mode: 'insensitive' } } }] } : {}),
     };
     const [total, items] = await Promise.all([
       prisma.merchantQR.count({ where }),
@@ -136,6 +136,7 @@ adminQrRouter.post(
           name: z.string().regex(/^[A-Za-z0-9_-]{3,50}$/, 'Use 3-50 letters, digits, _ or -'),
           durationSeconds: positiveInt,
           maxTransactions: positiveInt,
+          routingPriority: z.coerce.number().int().min(1).max(9999).optional(),
           paymentSourceId: uuidOpt,
         }),
         req.body,
@@ -169,6 +170,7 @@ adminQrRouter.post(
             create: {
               durationSeconds: b.durationSeconds,
               maxTransactions: b.maxTransactions,
+              routingPriority: b.routingPriority ?? 100,
             },
           },
         },
@@ -198,6 +200,7 @@ adminQrRouter.patch(
         status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
         durationSeconds: positiveInt.optional(),
         maxTransactions: positiveInt.optional(),
+        routingPriority: z.coerce.number().int().min(1).max(9999).optional(),
         paymentSourceId: z.string().uuid().nullable().optional(),
       }),
       req.body,
@@ -229,10 +232,12 @@ adminQrRouter.patch(
               create: {
                 durationSeconds: b.durationSeconds ?? 300,
                 maxTransactions: b.maxTransactions ?? 10,
+                routingPriority: b.routingPriority ?? 100,
               },
               update: {
                 durationSeconds: b.durationSeconds,
                 maxTransactions: b.maxTransactions,
+                routingPriority: b.routingPriority,
               },
             },
           }
@@ -259,6 +264,16 @@ adminQrRouter.patch(
     res.json(qr);
   }),
 );
+
+adminQrRouter.delete('/:id', ah(async (req, res) => {
+  const qr = await prisma.merchantQR.findUnique({ where: { id: req.params.id }, select: { id: true, merchantId: true, imageKey: true } });
+  if (!qr) throw new AppError(404, 'NOT_FOUND', 'QR not found');
+  await prisma.merchantQR.delete({ where: { id: qr.id } });
+  const image = path.join(uploadDir, qr.imageKey);
+  if (fs.existsSync(image)) fs.unlinkSync(image);
+  await audit(req, { action: 'QR_DELETED', entityType: 'MerchantQR', entityId: qr.id, merchantId: qr.merchantId, before: qr });
+  res.status(204).end();
+}));
 
 adminQrRouter.get(
   '/:id/image',

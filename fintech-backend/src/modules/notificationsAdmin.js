@@ -22,14 +22,25 @@ adminNotificationsRouter.get(
         from: z.preprocess(emptyToUndef, z.string().optional()),
         to: z.preprocess(emptyToUndef, z.string().optional()),
         q: z.string().trim().max(100).optional(),
+        sourceId: z.preprocess(emptyToUndef, z.string().uuid().optional()),
+        minAmount: z.preprocess(emptyToUndef, z.coerce.number().nonnegative().optional()),
+        maxAmount: z.preprocess(emptyToUndef, z.coerce.number().nonnegative().optional()),
+        upiRef: z.preprocess(emptyToUndef, z.string().trim().max(100).optional()),
+        vpa: z.preprocess(emptyToUndef, z.string().trim().max(150).optional()),
       }),
       req.query,
     );
     const where = {
       status: q.status,
       channel: q.channel,
+      sourceId: q.sourceId,
       receivedAt: dateRange(q.from, q.to),
-      ...(q.q ? { OR: [{ upiRef: { contains: q.q } }, { sender: { contains: q.q, mode: 'insensitive' } }, { payerVpa: { contains: q.q, mode: 'insensitive' } }] } : {}),
+      amount: q.minAmount !== undefined || q.maxAmount !== undefined ? { ...(q.minAmount !== undefined ? { gte: q.minAmount } : {}), ...(q.maxAmount !== undefined ? { lte: q.maxAmount } : {}) } : undefined,
+      ...(q.upiRef ? { upiRef: { contains: q.upiRef, mode: 'insensitive' } } : {}),
+      AND: [
+        ...(q.q ? [{ OR: [{ upiRef: { contains: q.q } }, { sender: { contains: q.q, mode: 'insensitive' } }, { payerVpa: { contains: q.q, mode: 'insensitive' } }] }] : []),
+        ...(q.vpa ? [{ OR: [{ payerVpa: { contains: q.vpa, mode: 'insensitive' } }, { receivingVpa: { contains: q.vpa, mode: 'insensitive' } }] }] : []),
+      ],
     };
     const [total, items] = await Promise.all([
       prisma.paymentNotification.count({ where }),
@@ -157,6 +168,14 @@ adminParsersRouter.put(
     res.json(row);
   }),
 );
+
+adminParsersRouter.delete('/:id', ah(async (req, res) => {
+  const before = await prisma.notificationParser.findUnique({ where: { id: req.params.id } });
+  if (!before) throw new AppError(404, 'NOT_FOUND', 'Parser not found');
+  await prisma.notificationParser.delete({ where: { id: before.id } });
+  await audit(req, { action: 'PARSER_DELETED', entityType: 'NotificationParser', entityId: before.id, before });
+  res.status(204).end();
+}));
 
 // Try rules against pasted text without saving anything.
 adminParsersRouter.post(

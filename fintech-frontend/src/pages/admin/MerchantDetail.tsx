@@ -9,8 +9,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ErrorBox, Field, PageHeader, StatusBadge } from '@/components/common';
-import QrCodes from './QrCodes';
-import Transactions from '../shared/Transactions';
 
 function EditDialog({ m, onClose }: { m: any; onClose: () => void }) {
   const qc = useQueryClient();
@@ -72,8 +70,6 @@ export default function MerchantDetail() {
           </div>
         </CardContent>
       </Card>
-      <Card className="mb-6"><CardHeader><CardTitle>QR inventory</CardTitle></CardHeader><CardContent className="p-0"><QrCodes merchantId={id} /></CardContent></Card>
-      <Card><CardHeader><CardTitle>Transactions</CardTitle></CardHeader><CardContent className="p-0"><Transactions scope="admin" merchantId={id} /></CardContent></Card>
       {editing && <EditDialog m={m} onClose={() => setEditing(false)} />}
     </>
   );

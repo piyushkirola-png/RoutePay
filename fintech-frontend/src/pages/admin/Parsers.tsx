@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { api, errMsg } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -118,6 +118,8 @@ function ParserDialog({ parser, onClose }: { parser?: any; onClose: () => void }
 export default function Parsers() {
   const [editing, setEditing] = useState<any>(undefined);
   const { data, isLoading } = useQuery({ queryKey: ['admin', 'parsers'], queryFn: async () => (await api.get('/admin/parsers')).data });
+  const qc = useQueryClient();
+  const del = useMutation({ mutationFn: (id: string) => api.delete(`/admin/parsers/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'parsers'] }) });
   return (
     <>
       <PageHeader title="Parsers" description="Rules that read each bank's alert format. Add one per bank or message style." actions={<Button onClick={() => setEditing(null)}><Plus className="h-4 w-4" /> Add parser</Button>} />
@@ -134,7 +136,7 @@ export default function Parsers() {
                 <TableCell>{p.priority}</TableCell>
                 <TableCell>v{p.version}</TableCell>
                 <TableCell><Badge variant={p.isActive ? 'success' : 'muted'}>{p.isActive ? 'Active' : 'Inactive'}</Badge></TableCell>
-                <TableCell className="text-right"><Button size="sm" variant="outline" onClick={() => setEditing(p)}>Edit</Button></TableCell>
+                <TableCell className="text-right"><div className="flex justify-end gap-2"><Button size="sm" variant="outline" onClick={() => setEditing(p)}>Edit</Button><Button size="icon" variant="outline" aria-label="Delete parser" disabled={del.isPending} onClick={() => { if (confirm(`Delete parser ${p.name}?`)) del.mutate(p.id); }}><Trash2 className="h-4 w-4" /></Button></div></TableCell>
               </TableRow>
             ))}
             {!data?.length && <EmptyRow cols={8} loading={isLoading} text="No parsers yet" />}

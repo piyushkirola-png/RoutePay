@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Plus } from 'lucide-react';
+import { Plus, RefreshCw } from 'lucide-react';
 import { api, errMsg } from '@/lib/api';
 import { dt } from '@/lib/format';
 import { Button } from '@/components/ui/button';
@@ -12,7 +12,7 @@ import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { EmptyRow, ErrorBox, Field, PageHeader, Pager, StatusBadge, useDebounced } from '@/components/common';
+import { EmptyRow, ErrorBox, Field, PageHeader, Pager, StatusBadge } from '@/components/common';
 
 const schema = z.object({
   name: z.string().min(2, 'Enter the business name'),
@@ -67,10 +67,8 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
 export default function Merchants() {
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
-  const [q, setQ] = useState('');
   const [creating, setCreating] = useState(false);
-  const dq = useDebounced(q);
-  const { data, isLoading, error } = useQuery({ queryKey: ['admin', 'merchants', page, dq], queryFn: async () => (await api.get('/admin/merchants', { params: { page, pageSize: 20, q: dq || undefined } })).data });
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ['admin', 'merchants', page], queryFn: async () => (await api.get('/admin/merchants', { params: { page, pageSize: 20 } })).data });
   const toggle = useMutation({
     mutationFn: (m: any) => api.patch(`/admin/merchants/${m.id}`, { status: m.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'merchants'] }),
@@ -78,9 +76,8 @@ export default function Merchants() {
 
   return (
     <>
-      <PageHeader title="Merchants" description="Create merchants and manage their access" actions={<Button onClick={() => setCreating(true)}><Plus className="h-4 w-4" /> Create merchant</Button>} />
-      <Card>
-        <div className="border-b p-3"><Input className="max-w-xs" placeholder="Search name or code…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>
+      <PageHeader title="Merchants" description="Create merchants and manage their access" actions={<><Button size="icon" variant="outline" aria-label="Refresh merchants" onClick={() => refetch()}><RefreshCw className="h-4 w-4" /></Button><Button onClick={() => setCreating(true)}><Plus className="h-4 w-4" /> Create merchant</Button></>} />
+      <Card className="overflow-hidden">
         {error && <div className="p-3"><ErrorBox message="Could not load merchants." /></div>}
         <Table>
           <TableHeader>

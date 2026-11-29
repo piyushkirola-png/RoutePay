@@ -64,6 +64,11 @@ enum PaymentLinkStatus {
   CANCELLED
 }
 
+enum MerchantRateType {
+  PERCENTAGE
+  FIXED
+}
+
 model PaymentLink {
   id              String            @id @default(uuid())
   orderId         String
@@ -131,10 +136,24 @@ model Merchant {
   allocations  QRAllocation[]
   transactions Transaction[]
   apiKeys      ApiKey[]
+  rate         MerchantRate?
   createdAt    DateTime                @default(now())
   updatedAt    DateTime                @updatedAt
 
   paymentLinks    PaymentLink[]
+}
+
+// Commercial terms are controlled by administrators. Merchants can only read their own rate.
+model MerchantRate {
+  id          String           @id @default(uuid())
+  merchantId  String           @unique
+  rateType    MerchantRateType @default(PERCENTAGE)
+  rateValue   Decimal          @db.Decimal(10, 2)
+  description String?
+  activeFrom  DateTime         @default(now())
+  merchant    Merchant         @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
 }
 
 model BusinessProfile {
@@ -229,6 +248,7 @@ model QRConfiguration {
   merchantQrId    String     @unique
   durationSeconds Int
   maxTransactions Int
+  routingPriority Int        @default(100)
   merchantQr      MerchantQR @relation(fields: [merchantQrId], references: [id], onDelete: Cascade)
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt

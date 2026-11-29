@@ -1,0 +1,44 @@
+const { Router } = require('express');
+const { z } = require('zod');
+const { prisma } = require('../lib/prisma');
+const { AppError } = require('../common/errors');
+const { ah, pageSchema, parse, merchantIdOf } = require('../common/http');
+const { audit } = require('../common/audit');
+
+const adminMerchantRatesRouter = Router();
+const merchantRatesRouter = Router();
+
+adminMerchantRatesRouter.get('/', ah(async (req, res) => {
+  const q = parse(pageSchema.extend({ q: z.string().optional() }), req.query);
+  const where = q.q ? { OR: [{ name: { contains: q.q, mode: 'insensitive' } }, { code: { contains: q.q, mode: 'insensitive' } }] } : {};
+  const [total, items] = await Promise.all([
+    prisma.merchant.count({ where }),
+    prisma.merchant.findMany({ where, orderBy: { name: 'asc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize, select: { id: true, name: true, code: true, status: true, rate: true } }),
+  ]);
+  res.json({ total, page: q.page, pageSize: q.pageSize, items });
+}));
+
+adminMerchantRatesRouter.put('/:merchantId', ah(async (req, res) => {
+  const b = parse(z.object({ rateType: z.enum(['PERCENTAGE', 'FIXED']), rateValue: z.coerce.number().positive().max(1_000_000), description: z.string().max(250).optional().nullable() }), req.body);
+  const merchant = await prisma.merchant.findUnique({ where: { id: req.params.merchantId } });
+  if (!merchant) throw new AppError(404, 'NOT_FOUND', 'Merchant not found');
+  const before = await prisma.merchantRate.findUnique({ where: { merchantId: merchant.id } });
+  const rate = await prisma.merchantRate.upsert({ where: { merchantId: merchant.id }, create: { merchantId: merchant.id, ...b, description: b.description || null }, update: { ...b, description: b.description || null, activeFrom: new Date() } });
+  await audit(req, { action: 'MERCHANT_RATE_UPDATED', entityType: 'MerchantRate', entityId: rate.id, merchantId: merchant.id, before, after: rate });
+  res.json(rate);
+}));
+
+adminMerchantRatesRouter.delete('/:merchantId', ah(async (req, res) => {
+  const before = await prisma.merchantRate.findUnique({ where: { merchantId: req.params.merchantId } });
+  if (!before) throw new AppError(404, 'NOT_FOUND', 'Merchant rate not found');
+  await prisma.merchantRate.delete({ where: { id: before.id } });
+  await audit(req, { action: 'MERCHANT_RATE_DELETED', entityType: 'MerchantRate', entityId: before.id, merchantId: before.merchantId, before });
+  res.status(204).end();
+}));
+
+merchantRatesRouter.get('/me', ah(async (req, res) => {
+  const rate = await prisma.merchantRate.findUnique({ where: { merchantId: merchantIdOf(req) } });
+  res.json({ rate });
+}));
+
+module.exports = { adminMerchantRatesRouter, merchantRatesRouter };

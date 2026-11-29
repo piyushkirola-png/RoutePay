@@ -18,6 +18,8 @@ import ApiKeys from '@/pages/merchant/ApiKeys';
 import BusinessProfile from '@/pages/merchant/BusinessProfile';
 import PaymentLinks from '@/pages/merchant/PaymentLinks';
 import PayPage from '@/pages/public/PayPage';
+import MerchantRates from '@/pages/admin/MerchantRates';
+import MerchantRate from '@/pages/merchant/MerchantRate';
 
 // Route guards only shape navigation. The backend enforces every permission.
 function Guard({ role, children }: { role: 'ADMIN' | 'MERCHANT'; children: ReactNode }) {
@@ -46,6 +48,7 @@ export default function App() {
         <Route path="merchants/:id" element={<MerchantDetail />} />
         <Route path="qr-codes" element={<QrCodes />} />
         <Route path="payment-sources" element={<PaymentSources />} />
+        <Route path="merchant-rates" element={<MerchantRates />} />
         <Route path="transactions" element={<Transactions scope="admin" />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="parsers" element={<Parsers />} />
@@ -61,6 +64,7 @@ export default function App() {
         <Route path="api-keys" element={<ApiKeys />} />
         <Route path="payment-links" element={<PaymentLinks />} />
         <Route path="business-profile" element={<BusinessProfile />} />
+        <Route path="rate" element={<MerchantRate />} />
         <Route path="profile" element={<MyProfile />} />
       </Route>
 

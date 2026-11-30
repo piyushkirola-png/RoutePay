@@ -47,10 +47,15 @@ adminMerchantRatesRouter.put(
       z.object({
         rateType: z.enum(["PERCENTAGE", "FIXED"]),
         rateValue: z.coerce.number().positive().max(1_000_000),
+        minimumAmount: z.coerce.number().nonnegative().max(1_000_000).default(0),
+        maximumAmount: z.preprocess((v) => v === '' || v === null ? undefined : v, z.coerce.number().positive().max(1_000_000).optional()),
+        taxRate: z.coerce.number().min(0).max(100).default(0),
         description: z.string().max(250).optional().nullable(),
       }),
       req.body,
     );
+    if (b.maximumAmount !== undefined && b.maximumAmount < b.minimumAmount)
+      throw new AppError(400, "VALIDATION_ERROR", "Maximum amount must be greater than or equal to minimum amount");
     const merchant = await prisma.merchant.findUnique({
       where: { id: req.params.merchantId },
     });

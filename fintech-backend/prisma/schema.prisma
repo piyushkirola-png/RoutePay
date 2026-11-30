@@ -146,6 +146,9 @@ model MerchantRate {
   merchantId  String           @unique
   rateType    MerchantRateType @default(PERCENTAGE)
   rateValue   Decimal          @db.Decimal(10, 2)
+  minimumAmount Decimal        @default(0) @db.Decimal(14, 2)
+  maximumAmount Decimal?       @db.Decimal(14, 2)
+  taxRate     Decimal          @default(0) @db.Decimal(5, 2)
   description String?
   activeFrom  DateTime         @default(now())
   merchant    Merchant         @relation(fields: [merchantId], references: [id], onDelete: Cascade)
@@ -222,6 +225,7 @@ model MerchantQR {
   sizeBytes       Int
   status          ActiveStatus     @default(ACTIVE)
   usageCount      Int              @default(0)
+  usageWindowStartedAt DateTime     @default(now())
   merchant        Merchant         @relation(fields: [merchantId], references: [id], onDelete: Restrict)
   paymentSource   PaymentSource?   @relation(fields: [paymentSourceId], references: [id], onDelete: SetNull)
   config          QRConfiguration?

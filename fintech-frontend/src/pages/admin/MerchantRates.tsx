@@ -46,12 +46,18 @@ function RateDialog({
   const [description, setDescription] = useState(
     merchant.rate?.description ?? "",
   );
+  const [minimumAmount, setMinimumAmount] = useState(String(merchant.rate?.minimumAmount ?? 0));
+  const [maximumAmount, setMaximumAmount] = useState(String(merchant.rate?.maximumAmount ?? ""));
+  const [taxRate, setTaxRate] = useState(String(merchant.rate?.taxRate ?? 0));
   const [error, setError] = useState("");
   const save = useMutation({
     mutationFn: () =>
       api.put(`/admin/merchant-rates/${merchant.id}`, {
         rateType,
         rateValue: Number(rateValue),
+        minimumAmount: Number(minimumAmount || 0),
+        maximumAmount: maximumAmount ? Number(maximumAmount) : undefined,
+        taxRate: Number(taxRate || 0),
         description,
       }),
     onSuccess: () => {
@@ -95,6 +101,11 @@ function RateDialog({
               />
             </Field>
           </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Minimum amount (₹)"><Input type="number" min="0" step="0.01" value={minimumAmount} onChange={(e) => setMinimumAmount(e.target.value)} /></Field>
+            <Field label="Maximum amount (₹)" hint="Leave empty for no limit"><Input type="number" min="0.01" step="0.01" value={maximumAmount} onChange={(e) => setMaximumAmount(e.target.value)} /></Field>
+            <Field label="Tax (%)"><Input type="number" min="0" max="100" step="0.01" value={taxRate} onChange={(e) => setTaxRate(e.target.value)} /></Field>
+          </div>
           <Field label="Internal note (optional)">
             <Input
               value={description}
@@ -108,7 +119,7 @@ function RateDialog({
             Cancel
           </Button>
           <Button
-            disabled={save.isPending || !Number(rateValue)}
+            disabled={save.isPending || !Number(rateValue) || Number(minimumAmount || 0) < 0 || (maximumAmount !== '' && Number(maximumAmount) < Number(minimumAmount || 0))}
             onClick={() => save.mutate()}
           >
             Save rate
@@ -224,18 +235,25 @@ export default function MerchantRates() {
                 <TableHead>Code</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Current rate</TableHead>
+                <TableHead>Min amount</TableHead>
+                <TableHead>Max amount</TableHead>
+                <TableHead>Tax</TableHead>
                 <TableHead>Note</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(data?.items ?? []).map((m: any) => (
-                <TableRow key={m.id}>
+              {(data?.items ?? []).map((rate: any) => {
+                const m = { ...rate.merchant, rate };
+                return <TableRow key={rate.id}>
                   <TableCell className="font-medium">{m.name}</TableCell>
                   <TableCell className="font-mono text-xs">{m.code}</TableCell>
                   <TableCell>
                     <StatusBadge status={m.status} />
                   </TableCell>
+                  <TableCell>{Number(rate.minimumAmount ?? 0) ? `₹${rate.minimumAmount}` : '—'}</TableCell>
+                  <TableCell>{rate.maximumAmount ? `₹${rate.maximumAmount}` : 'No limit'}</TableCell>
+                  <TableCell>{Number(rate.taxRate ?? 0) ? `${rate.taxRate}%` : '—'}</TableCell>
                   <TableCell>
                     {m.rate ? (
                       `${m.rate.rateValue}${m.rate.rateType === "PERCENTAGE" ? "%" : " ₹ fixed"}`
@@ -270,11 +288,11 @@ export default function MerchantRates() {
                       </Button>
                     </div>
                   </TableCell>
-                </TableRow>
-              ))}
+                </TableRow>;
+              })}
               {!data?.items?.length && (
                 <EmptyRow
-                  cols={6}
+                  cols={9}
                   loading={isLoading}
                   text="No merchants yet"
                 />

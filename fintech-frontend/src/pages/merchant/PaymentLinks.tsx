@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Copy, ExternalLink, Link2, RefreshCw } from "lucide-react";
+import { Copy, Link2, QrCode, RefreshCw } from "lucide-react";
+import QRCode from 'qrcode';
 import { api, errMsg } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,7 @@ export default function PaymentLinks() {
     orderId: string;
     deepLink: string;
     expiresAt: string;
+    amount: string | number;
   } | null>(null);
   const [polling, setPolling] = useState<boolean>(false);
 
@@ -71,6 +73,7 @@ export default function PaymentLinks() {
         orderId: d.orderId,
         deepLink: d.deepLink,
         expiresAt: d.expiresAt,
+        amount: amount,
       });
       setPolling(true);
     },
@@ -95,6 +98,11 @@ export default function PaymentLinks() {
   });
 
   const copy = (text: string) => navigator.clipboard.writeText(text);
+  const [qrImage, setQrImage] = useState('');
+  useEffect(() => {
+    if (!result?.deepLink) return setQrImage('');
+    QRCode.toDataURL(result.deepLink, { width: 300, margin: 2, errorCorrectionLevel: 'M' }).then(setQrImage).catch(() => setQrImage(''));
+  }, [result?.deepLink]);
 
   return (
     <>
@@ -191,117 +199,38 @@ export default function PaymentLinks() {
           </CardContent>
         </Card>
 
-        {/* Result + status */}
+        {/* Scan-ready QR */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <ExternalLink className="h-4 w-4" /> Your link
+              <QrCode className="h-4 w-4" /> QR code
             </CardTitle>
             <CardDescription>
               {result
-                ? "Share this link or QR with your customer."
-                : "A generated link will appear here."}
+                ? "Scan this QR to open the payment request."
+                : "A payment QR will appear here after you generate a link."}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {!result && (
-              <p className="text-sm text-muted-foreground">
-                Fill the form and click Generate to create a link.
-              </p>
+              <p className="py-14 text-center text-sm text-muted-foreground">Generate a payment link to display its QR code.</p>
             )}
 
             {result && (
               <>
-                <div>
-                  <Label>Order ID</Label>
-                  <p className="font-mono text-sm">{result.orderId}</p>
-                </div>
-                <div>
-                  <Label>Deep link</Label>
-                  <div className="flex items-center gap-2 rounded-md bg-muted p-3">
-                    <code className="min-w-0 flex-1 break-all text-xs">
-                      {result.deepLink}
-                    </code>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label="Copy link"
-                      onClick={() => copy(result.deepLink)}
-                    >
-                      <Copy className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-                <div>
-                  <Label>Customer page</Label>
-                  <p className="text-xs text-muted-foreground">
-                    Share this URL with the customer instead of the raw deep
-                    link:
-                  </p>
-                  <div className="mt-1 flex items-center gap-2 rounded-md bg-muted p-3">
-                    <code className="min-w-0 flex-1 break-all text-xs">
-                      {window.location.origin}/pay/{qrIdentifier}?orderId=
-                      {encodeURIComponent(result.orderId)}
-                    </code>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label="Copy customer URL"
-                      onClick={() =>
-                        copy(
-                          `${window.location.origin}/pay/${qrIdentifier}?orderId=${encodeURIComponent(result.orderId)}`,
-                        )
-                      }
-                    >
-                      <Copy className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between rounded-md border p-3">
-                  <div>
-                    <p className="text-xs text-muted-foreground">
-                      Payment status
-                    </p>
-                    <p className="mt-1 text-sm font-medium">
-                      {statusData ? (
-                        <StatusBadge status={statusData.status} />
-                      ) : (
-                        "Checking…"
-                      )}
-                    </p>
-                    {statusData?.transaction?.upiRef && (
-                      <p className="mt-1 font-mono text-xs text-muted-foreground">
-                        UPI ref: {statusData.transaction.upiRef}
-                      </p>
-                    )}
-                    {statusData?.paidAt && (
-                      <p className="text-xs text-muted-foreground">
-                        Paid at: {dt(statusData.paidAt)}
-                      </p>
-                    )}
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setPolling((p) => !p)}
-                  >
-                    <RefreshCw
-                      className={[
-                        "h-4 w-4",
-                        polling ? "animate-spin" : "",
-                      ].join(" ")}
-                    />
-                    {polling ? "Stop polling" : "Resume polling"}
-                  </Button>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Link expires at {dt(result.expiresAt)}.
-                </p>
+                {qrImage && <img src={qrImage} alt={`Payment QR for ${result.orderId}`} className="mx-auto w-full max-w-[280px] rounded-lg border bg-white p-3" />}
+                <div className="text-center"><p className="text-sm text-muted-foreground">Payment amount</p><p className="text-2xl font-bold">₹{Number(result.amount).toFixed(2)}</p><p className="mt-1 font-mono text-xs text-muted-foreground">Order: {result.orderId}</p></div>
               </>
             )}
           </CardContent>
         </Card>
       </div>
+      <Card className="mt-6">
+        <CardHeader><CardTitle>Your links</CardTitle><CardDescription>{result ? 'Share or monitor the payment request below.' : 'Generate a link to view its details here.'}</CardDescription></CardHeader>
+        <CardContent className="space-y-4">
+          {!result ? <p className="py-8 text-center text-sm text-muted-foreground">No payment link has been generated yet.</p> : <><div><Label>Deep link</Label><div className="mt-1 flex items-center gap-2 rounded-md bg-muted p-3"><code className="min-w-0 flex-1 break-all text-xs">{result.deepLink}</code><Button size="icon" variant="ghost" aria-label="Copy link" onClick={() => copy(result.deepLink)}><Copy className="h-4 w-4" /></Button></div></div><div><Label>Customer page</Label><p className="text-xs text-muted-foreground">Share this URL with the customer instead of the raw deep link:</p><div className="mt-1 flex items-center gap-2 rounded-md bg-muted p-3"><code className="min-w-0 flex-1 break-all text-xs">{window.location.origin}/pay/{qrIdentifier}?orderId={encodeURIComponent(result.orderId)}</code><Button size="icon" variant="ghost" aria-label="Copy customer URL" onClick={() => copy(`${window.location.origin}/pay/${qrIdentifier}?orderId=${encodeURIComponent(result.orderId)}`)}><Copy className="h-4 w-4" /></Button></div></div><div className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3"><div><p className="text-xs text-muted-foreground">Payment status</p><p className="mt-1 text-sm font-medium">{statusData ? <StatusBadge status={statusData.status} /> : 'Checking…'}</p>{statusData?.transaction?.upiRef && <p className="mt-1 font-mono text-xs text-muted-foreground">UPI ref: {statusData.transaction.upiRef}</p>}{statusData?.paidAt && <p className="text-xs text-muted-foreground">Paid at: {dt(statusData.paidAt)}</p>}</div><Button size="sm" variant="outline" onClick={() => setPolling((p) => !p)}><RefreshCw className={["h-4 w-4", polling ? "animate-spin" : ""].join(" ")} />{polling ? 'Stop polling' : 'Resume polling'}</Button></div><p className="text-xs text-muted-foreground">Link expires at {dt(result.expiresAt)}.</p></>}
+        </CardContent>
+      </Card>
     </>
   );
 }

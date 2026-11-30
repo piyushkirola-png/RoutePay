@@ -76,11 +76,12 @@ function withAmounts(t) {
     fees = Number(t.fees);
   } else {
     const rate = t.merchant?.rate;
-    fees = rate
+    const baseFee = rate
       ? rate.rateType === "PERCENTAGE"
         ? (gross * Number(rate.rateValue)) / 100
         : Number(rate.rateValue)
       : 0;
+    fees = baseFee + (baseFee * Number(rate?.taxRate ?? 0)) / 100;
   }
   const merchant = t.merchant
     ? { id: t.merchant.id, name: t.merchant.name, code: t.merchant.code }

@@ -3,6 +3,7 @@ const { prisma } = require("../lib/prisma");
 const { AppError } = require("../common/errors");
 const { ah } = require("../common/http");
 const { audit } = require("../common/audit");
+const { resetExpiredQrUsageWindows } = require('../lib/qrUsage');
 
 const adminRoutingRouter = Router();
 
@@ -25,6 +26,7 @@ async function closeUnavailableAllocations(tx, merchantId, at = new Date()) {
 }
 
 async function currentRoute(tx, merchantId, paymentSourceId, at = new Date()) {
+  await resetExpiredQrUsageWindows(tx);
   await closeUnavailableAllocations(tx, merchantId, at);
 
   // 1) Reuse the running ACTIVE allocation if it still has room/time.

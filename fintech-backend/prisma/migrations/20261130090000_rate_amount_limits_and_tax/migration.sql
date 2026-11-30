@@ -1,0 +1,4 @@
+ALTER TABLE "MerchantRate"
+  ADD COLUMN "minimumAmount" DECIMAL(14,2) NOT NULL DEFAULT 0,
+  ADD COLUMN "maximumAmount" DECIMAL(14,2),
+  ADD COLUMN "taxRate" DECIMAL(5,2) NOT NULL DEFAULT 0;

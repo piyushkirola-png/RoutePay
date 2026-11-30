@@ -53,9 +53,10 @@ function feeForRow(row) {
   if (row.fees !== null && row.fees !== undefined) return Number(row.fees);
   const rate = row.merchant?.rate;
   if (!rate) return 0;
-  return rate.rateType === "PERCENTAGE"
+  const baseFee = rate.rateType === "PERCENTAGE"
     ? (Number(row.amount) * Number(rate.rateValue)) / 100
     : Number(rate.rateValue);
+  return baseFee + (baseFee * Number(rate.taxRate ?? 0)) / 100;
 }
 
 const last30 = () => ({

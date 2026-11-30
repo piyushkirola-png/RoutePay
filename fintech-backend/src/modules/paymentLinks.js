@@ -7,6 +7,7 @@ const { ah, parse } = require("../common/http");
 const { audit } = require("../common/audit");
 const { apiKeyAuth } = require("./publicApi");
 const { authenticate, requireRole } = require("../common/auth");
+const { assertQrAvailable, resetExpiredQrUsageWindows } = require('../lib/qrUsage');
 
 const publicPayRouter = Router();
 const merchantPayRouter = Router();
@@ -65,15 +66,9 @@ async function createPaymentLink(opts) {
     );
 
   if (qr.config) {
-    const ageSec = (Date.now() - qr.createdAt.getTime()) / 1000;
-    if (ageSec > qr.config.durationSeconds)
-      throw new AppError(410, "QR_EXPIRED", "QR window has expired");
-    if (qr.usageCount >= qr.config.maxTransactions)
-      throw new AppError(
-        429,
-        "QR_LIMIT_REACHED",
-        "QR max transactions reached",
-      );
+    await resetExpiredQrUsageWindows();
+    const currentQr = await prisma.merchantQR.findUnique({ where: { id: qr.id }, include: { config: true } });
+    await assertQrAvailable(currentQr);
   }
 
   const rate = await prisma.merchantRate.findUnique({
@@ -147,6 +142,14 @@ async function createPaymentLink(opts) {
     },
   });
 }
+
+merchantPayRouter.get('/', authenticate, requireRole('MERCHANT'), ah(async (req, res) => {
+  const items = await prisma.paymentLink.findMany({
+    where: { merchantId: req.auth.merchantId }, orderBy: { createdAt: 'desc' }, take: 50,
+    select: { id: true, orderId: true, amount: true, status: true, expiresAt: true, paidAt: true, deepLink: true, merchantQr: { select: { name: true } } },
+  });
+  res.json({ items });
+}));
 
 merchantPayRouter.post(
   "/",

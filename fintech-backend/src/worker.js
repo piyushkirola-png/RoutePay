@@ -5,6 +5,7 @@ const { prisma } = require("./lib/prisma");
 const { emailPollQueue, redisConnection } = require("./lib/queue");
 const { processNotification } = require("./notifications/process");
 const { pollMailbox } = require("./notifications/emailPoller");
+const { resetExpiredQrUsageWindows } = require('./lib/qrUsage');
 
 async function main() {
   const connection = redisConnection();
@@ -57,6 +58,8 @@ async function main() {
     );
   }
   logger.info("Worker started");
+  await resetExpiredQrUsageWindows();
+  setInterval(() => resetExpiredQrUsageWindows().catch((err) => logger.error(err, 'QR usage-window reset failed')), 30_000).unref();
 }
 
 main().catch((e) => {

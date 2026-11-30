@@ -6,6 +6,7 @@ const { env } = require("../config/env");
 const { audit } = require("../common/audit");
 const { applyRules, safeTest } = require("./rules");
 const { currentRoute } = require("../modules/routing");
+const { claimQrUsage } = require('../lib/qrUsage');
 
 const WEAK_WINDOW_MS = 5 * 60 * 1000;
 const LINK_MATCH_WINDOW_MS = 30 * 60 * 1000;
@@ -18,10 +19,11 @@ function snapshotFee(rate, amount) {
       fees: new Prisma.Decimal(0),
     };
   const gross = Number(amount);
-  const fee =
+  const baseFee =
     rate.rateType === "PERCENTAGE"
       ? (gross * Number(rate.rateValue)) / 100
       : Number(rate.rateValue);
+  const fee = baseFee + (baseFee * Number(rate.taxRate ?? 0)) / 100;
   return {
     appliedRateType: rate.rateType,
     appliedRateValue: new Prisma.Decimal(rate.rateValue),
@@ -152,10 +154,7 @@ async function tryClaimPaymentLink(
         });
       }
       if (reportedStatus === "SUCCESS") {
-        await tx.merchantQR.update({
-          where: { id: link.merchantQrId },
-          data: { usageCount: { increment: 1 } },
-        });
+        await claimQrUsage(tx, link.merchantQrId, ts);
         const allocation = await tx.qRAllocation.findFirst({
           where: { merchantQrId: link.merchantQrId, status: "ACTIVE" },
         });
@@ -544,10 +543,7 @@ async function processNotification(id) {
         },
       });
       if (qrId && reportedStatus === "SUCCESS")
-        await tx.merchantQR.update({
-          where: { id: qrId },
-          data: { usageCount: { increment: 1 } },
-        });
+        await claimQrUsage(tx, qrId, ts);
       if (allocationId)
         await tx.qRAllocation.update({
           where: { id: allocationId },

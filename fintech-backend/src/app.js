@@ -41,6 +41,7 @@ const {
 } = require("./modules/merchantRates");
 const { adminRoutingRouter } = require("./modules/routing");
 const { apiKeyAuth, publicLimiter } = require("./modules/publicApi");
+const { smsIngestRouter } = require("./modules/smsIngest");
 
 function createApp() {
   const app = express();
@@ -84,6 +85,7 @@ function createApp() {
     );
 
   v1.use("/public/pay", publicPayRouter);
+  v1.use("/public/notify", publicLimiter, smsIngestRouter);
 
   const admin = express.Router();
   admin.use(authenticate, requireRole("ADMIN"));

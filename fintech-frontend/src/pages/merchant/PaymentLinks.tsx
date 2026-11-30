@@ -25,6 +25,7 @@ export default function PaymentLinks() {
     const [orderId, setOrderId] = useState('');
     const [amount, setAmount] = useState('');
     const [error, setError] = useState('');
+    const [rateMissing, setRateMissing] = useState(false);
     const [result, setResult] = useState<{ orderId: string; deepLink: string; expiresAt: string } | null>(null);
     const [polling, setPolling] = useState<boolean>(false);
 
@@ -36,15 +37,33 @@ export default function PaymentLinks() {
     });
     const qrList: QrRow[] = useMemo(() => (qrData?.items ?? []).filter((q: QrRow) => q.status === 'ACTIVE'), [qrData]);
 
+    // NEW: know up front whether a rate exists, so we can disable the form.
+    const { data: rateData, isLoading: rateLoading } = useQuery({
+        queryKey: ['merchant', 'rate'],
+        queryFn: async () => (await api.get('/merchant/rate/me')).data,
+        retry: false,
+    });
+    const hasRate = Boolean(rateData?.rate);
+    const rateKnown = !rateLoading;
+
     const create = useMutation({
         mutationFn: async () =>
             generatePaymentLink(qrIdentifier, orderId.trim(), Number(amount)),
         onSuccess: (d) => {
             setError('');
+            setRateMissing(false);
             setResult({ orderId: d.orderId, deepLink: d.deepLink, expiresAt: d.expiresAt });
             setPolling(true);
         },
-        onError: (e) => setError(errMsg(e)),
+        onError: (e) => {
+            const code = (e as any)?.response?.data?.error?.code;
+            if (code === 'RATE_NOT_CONFIGURED') {
+                setRateMissing(true);
+                setError('');
+            } else {
+                setError(errMsg(e));
+            }
+        },
     });
 
     // Poll the status every 5s while on the page
@@ -73,6 +92,16 @@ export default function PaymentLinks() {
                         <CardDescription>Choose a QR, enter the order details, then share the link with your customer.</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-4">
+                        {rateKnown && !hasRate && (
+                            <div className="rounded-md border border-destructive/30 bg-red-50 px-3 py-2 text-sm text-destructive">
+                                A merchant rate must be configured before you can create payment links. Please contact your administrator.
+                            </div>
+                        )}
+                        {rateMissing && hasRate && (
+                            <div className="rounded-md border border-destructive/30 bg-red-50 px-3 py-2 text-sm text-destructive">
+                                Payment links are blocked until an administrator sets your rate. Please refresh after your rate is configured.
+                            </div>
+                        )}
                         <div>
                             <Label htmlFor="qr">QR code</Label>
                             <Select id="qr" value={qrIdentifier} onChange={(e) => setQrIdentifier(e.target.value)} disabled={qrLoading}>
@@ -98,7 +127,7 @@ export default function PaymentLinks() {
                         {error && <ErrorBox message={error} />}
                         <Button
                             className="w-full"
-                            disabled={!qrIdentifier || orderId.trim().length < 1 || !amount || Number(amount) <= 0 || create.isPending}
+                            disabled={!qrIdentifier || orderId.trim().length < 1 || !amount || Number(amount) <= 0 || create.isPending || (rateKnown && !hasRate)}
                             onClick={() => create.mutate()}
                         >
                             {create.isPending ? 'Generating…' : 'Generate payment link'}
@@ -156,7 +185,7 @@ export default function PaymentLinks() {
                                         <p className="text-xs text-muted-foreground">Payment status</p>
                                         <p className="mt-1 text-sm font-medium">
                                             {statusData ? (
-                                                <StatusBadge status={statusData.status === 'PAID' ? 'ACTIVE' : statusData.status} />
+                                                <StatusBadge status={statusData.status} />
                                             ) : (
                                                 'Checking…'
                                             )}

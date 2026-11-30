@@ -62,7 +62,6 @@ function createApp() {
     v1.use('/public/transactions', publicLimiter, apiKeyAuth, merchantTransactionsRouter);
 
   v1.use('/public/pay', publicPayRouter);
-  v1.use('/merchant/payment-links', merchantPayRouter);
 
   const admin = express.Router();
   admin.use(authenticate, requireRole('ADMIN'));

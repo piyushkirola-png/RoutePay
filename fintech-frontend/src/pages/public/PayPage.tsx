@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Clock, Copy, ExternalLink, XCircle } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { CheckCircle2, Clock, XCircle } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { getPaymentLinkStatus, PaymentLinkStatus } from '@/lib/paymentLinks';
 
@@ -23,11 +22,6 @@ export default function PayPage() {
     const [errorMsg, setErrorMsg] = useState<string>('');
     const [copied, setCopied] = useState(false);
 
-    // If the deep link was returned to the page (e.g. via /merchant page link), the
-    // customer page must (re-)construct it from the status response — but the public
-    // status endpoint does not expose the deep link for security. So we build the link
-    // server-side via the QR identifier + orderId; if the backend refuses, the customer
-    // sees the polling state and the merchant must share the raw `upi://` deep link.
     const customerUrl = useMemo(() => {
         if (!qrIdentifier || !orderId) return '';
         const base = import.meta.env.VITE_PUBLIC_BASE_URL || window.location.origin;
@@ -72,11 +66,9 @@ export default function PayPage() {
             setCopied(true);
             setTimeout(() => setCopied(false), 1500);
         } catch {
-            /* ignore */
         }
     };
 
-    // ── Loading ───────────────────────────────────────────────────────────
     if (state === 'loading') {
         return (
             <Shell>
@@ -90,7 +82,6 @@ export default function PayPage() {
         );
     }
 
-    // ── Missing order id / QR ─────────────────────────────────────────────
     if (state === 'not_found') {
         return (
             <Shell>
@@ -107,7 +98,6 @@ export default function PayPage() {
         );
     }
 
-    // ── Error ─────────────────────────────────────────────────────────────
     if (state === 'error' || !status) {
         return (
             <Shell>
@@ -122,7 +112,6 @@ export default function PayPage() {
         );
     }
 
-    // ── Paid ──────────────────────────────────────────────────────────────
     if (status.status === 'PAID') {
         return (
             <Shell>
@@ -145,7 +134,6 @@ export default function PayPage() {
         );
     }
 
-    // ── Expired / cancelled ──────────────────────────────────────────────
     if (status.status === 'EXPIRED' || status.status === 'CANCELLED') {
         return (
             <Shell>
@@ -164,12 +152,6 @@ export default function PayPage() {
         );
     }
 
-    // ── Pending ───────────────────────────────────────────────────────────
-    // Note: we do NOT render the `upi://pay?...` deep link here, because the public
-    // status endpoint intentionally does not expose it (prevents leaking VPA + amount
-    // to anyone who guesses an orderId). The merchant shares the deep link or the
-    // in-app deep link is opened on the phone directly. The page's job is to show the
-    // status, and to let the customer retry the merchant-provided link.
     return (
         <Shell>
             <Card>
@@ -195,19 +177,15 @@ export default function PayPage() {
                         </p>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                        <Button variant="outline" className="w-full" onClick={() => copy(customerUrl)}>
-                            <Copy className="h-4 w-4" />
-                            {copied ? 'Copied' : 'Copy page link'}
-                        </Button>
-                    </div>
+                    <p className="text-center text-xs text-muted-foreground">
+                        Keep this page open — it updates automatically once your bank confirms the payment.
+                    </p>
                 </CardContent>
             </Card>
         </Shell>
     );
 }
 
-// ── Small helpers ────────────────────────────────────────────────────────
 function Shell({ children }: { children: React.ReactNode }) {
     return (
         <div className="min-h-screen bg-muted/40 px-4 py-10">

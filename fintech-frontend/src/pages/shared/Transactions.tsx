@@ -27,14 +27,29 @@ function Detail({ scope, id, onClose }: { scope: 'admin' | 'merchant'; id: strin
   const { data } = useQuery({ queryKey: [scope, 'txn', id], queryFn: async () => (await api.get(`/${scope}/transactions/${id}`)).data });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent className="max-w-4xl">
         <DialogHeader>
           <DialogTitle>Transaction details</DialogTitle>
         </DialogHeader>
         {!data ? (
           <p className="py-6 text-center text-sm text-muted-foreground">Loading…</p>
         ) : (
-          <div className="grid gap-6 sm:grid-cols-2"><div><Row label="Transaction ID"><span className="font-mono text-xs">{data.publicId}</span></Row><Row label="Merchant">{data.merchant?.name}</Row><Row label="Amount">{inr(data.amount)}</Row><Row label="Status"><StatusBadge status={data.status} /></Row><Row label="Receiving UPI ID">{data.paymentSource?.vpa}</Row></div><div><p className="border-b py-2 text-sm font-medium">Details</p><Row label="Payer name">{data.payerName}</Row><Row label="Payer UPI ID">{data.payerVpa}</Row><Row label="UPI reference">{data.upiRef}</Row><Row label="Merchant QR">{data.merchantQr?.name}</Row><Row label="Paid at">{dt(data.paidAt)}</Row></div></div>
+          <div className="grid gap-x-8 gap-y-0 sm:grid-cols-2">
+            <div>
+              <Row label="Transaction ID"><span className="font-mono text-xs">{data.publicId}</span></Row>
+              <Row label="Merchant">{data.merchant?.name}</Row>
+              <Row label="Amount">{inr(data.amount)}</Row>
+              <Row label="Status"><StatusBadge status={data.status} /></Row>
+              <Row label="Receiving UPI ID">{data.paymentSource?.vpa}</Row>
+            </div>
+            <div>
+              <Row label="Payer name">{data.payerName}</Row>
+              <Row label="Payer UPI ID">{data.payerVpa}</Row>
+              <Row label="UPI reference">{data.upiRef}</Row>
+              <Row label="Merchant QR">{data.merchantQr?.name}</Row>
+              <Row label="Paid at">{dt(data.paidAt)}</Row>
+            </div>
+          </div>
         )}
       </DialogContent>
     </Dialog>
@@ -80,10 +95,10 @@ export default function Transactions({ scope, merchantId }: { scope: 'admin' | '
       <Card className="overflow-hidden">
         <div className="flex gap-2 border-b p-3 sm:hidden"><Button size="sm" variant="outline" onClick={() => setFiltersOpen(true)}><Filter className="h-4 w-4" /> Filter</Button><Button size="icon" variant="outline" aria-label="Refresh transactions" onClick={() => refetch()}><RefreshCw className="h-4 w-4" /></Button></div>
         <Dialog open={filtersOpen} onOpenChange={setFiltersOpen}><DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>Filter transactions</DialogTitle></DialogHeader><div className="grid gap-3"><div className="grid gap-3 sm:grid-cols-3"><Select value={status} onChange={(e) => reset(setStatus)(e.target.value)}>
-            <option value="">All statuses</option>
-            <option value="SUCCESS">Success</option>
-            <option value="FAILED">Failed</option>
-          </Select>
+          <option value="">All statuses</option>
+          <option value="SUCCESS">Success</option>
+          <option value="FAILED">Failed</option>
+        </Select>
           {admin && !merchantId && (
             <Select value={merchant} onChange={(e) => reset(setMerchant)(e.target.value)}>
               <option value="">All merchants</option>
@@ -93,15 +108,14 @@ export default function Transactions({ scope, merchantId }: { scope: 'admin' | '
             </Select>
           )}
           {admin && <Select value={qrId} onChange={(e) => reset(setQrId)(e.target.value)}><option value="">All QR codes</option>{(qrs.data ?? []).map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>}
-          </div><div className="grid gap-3 sm:grid-cols-2">{admin && <Select value={sourceId} onChange={(e) => reset(setSourceId)(e.target.value)}><option value="">All sources</option>{(sources.data ?? []).map((x: any) => <option key={x.id} value={x.id}>{x.vpa}</option>)}</Select>}<Input placeholder="Transaction ID" value={q} onChange={(e) => reset(setQ)(e.target.value)} /></div><div className="grid grid-cols-2 gap-3 sm:grid-cols-4"><Input type="number" placeholder="Minimum amount" value={minAmount} onChange={(e) => reset(setMinAmount)(e.target.value)} /><Input type="number" placeholder="Maximum amount" value={maxAmount} onChange={(e) => reset(setMaxAmount)(e.target.value)} /><Input type="date" aria-label="From date" value={from} onChange={(e) => reset(setFrom)(e.target.value)} /><Input type="date" aria-label="To date" value={to} onChange={(e) => reset(setTo)(e.target.value)} /></div></div><div className="flex justify-between"><Button variant="outline" onClick={() => { setQ(''); setStatus(''); setFrom(''); setTo(''); setMerchant(''); setQrId(''); setSourceId(''); setMinAmount(''); setMaxAmount(''); setPage(1); }}>Clear all</Button><Button onClick={() => setFiltersOpen(false)}>Apply filters</Button></div></DialogContent></Dialog>
+        </div><div className="grid gap-3 sm:grid-cols-2">{admin && <Select value={sourceId} onChange={(e) => reset(setSourceId)(e.target.value)}><option value="">All sources</option>{(sources.data ?? []).map((x: any) => <option key={x.id} value={x.id}>{x.vpa}</option>)}</Select>}<Input placeholder="Transaction ID" value={q} onChange={(e) => reset(setQ)(e.target.value)} /></div><div className="grid grid-cols-2 gap-3 sm:grid-cols-4"><Input type="number" placeholder="Minimum amount" value={minAmount} onChange={(e) => reset(setMinAmount)(e.target.value)} /><Input type="number" placeholder="Maximum amount" value={maxAmount} onChange={(e) => reset(setMaxAmount)(e.target.value)} /><Input type="date" aria-label="From date" value={from} onChange={(e) => reset(setFrom)(e.target.value)} /><Input type="date" aria-label="To date" value={to} onChange={(e) => reset(setTo)(e.target.value)} /></div></div><div className="flex justify-between"><Button variant="outline" onClick={() => { setQ(''); setStatus(''); setFrom(''); setTo(''); setMerchant(''); setQrId(''); setSourceId(''); setMinAmount(''); setMaxAmount(''); setPage(1); }}>Clear all</Button><Button onClick={() => setFiltersOpen(false)}>Apply filters</Button></div></DialogContent></Dialog>
         {error && <div className="p-3"><ErrorBox message="Could not load transactions." /></div>}
         <div className="table-scroll"><Table>
           <TableHeader>
             <TableRow>
               <TableHead>Transaction ID</TableHead>
               {admin && <TableHead>Merchant</TableHead>}
-              <TableHead>Requested amount</TableHead><TableHead>Final amount</TableHead><TableHead>Fees</TableHead>
-              <TableHead>Payer</TableHead>
+              <TableHead>Requested amount</TableHead><TableHead>Fees</TableHead><TableHead>Final amount</TableHead>
               <TableHead>UPI reference</TableHead>
               <TableHead>QR</TableHead>
               <TableHead>Date</TableHead>
@@ -114,11 +128,9 @@ export default function Transactions({ scope, merchantId }: { scope: 'admin' | '
               <TableRow key={t.id}>
                 <TableCell className="font-mono text-xs">{t.publicId}</TableCell>
                 {admin && <TableCell>{t.merchant?.name}</TableCell>}
-                <TableCell className="font-medium">{inr(t.requestedAmount)}</TableCell><TableCell className="font-medium">{inr(t.finalAmount)}</TableCell><TableCell>{inr(t.fees)}</TableCell>
-                <TableCell>
-                  <div>{t.payerName ?? '-'}</div>
-                  <div className="text-xs text-muted-foreground">{t.payerVpa ?? ''}</div>
-                </TableCell>
+                <TableCell className="font-medium">{inr(t.requestedAmount)}</TableCell>
+                <TableCell className="font-medium text-red-600">{inr(t.fees)}</TableCell>
+                <TableCell className="font-medium text-green-600">{inr(t.finalAmount)}</TableCell>
                 <TableCell className="font-mono text-xs">{t.upiRef ?? '-'}</TableCell>
                 <TableCell>{t.merchantQr?.name ?? '-'}</TableCell>
                 <TableCell className="whitespace-nowrap">{dt(t.paidAt)}</TableCell>
@@ -127,7 +139,7 @@ export default function Transactions({ scope, merchantId }: { scope: 'admin' | '
                 <TableCell><Button size="icon" variant="ghost" aria-label="View transaction details" onClick={() => setOpen(t.id)}><Eye className="h-4 w-4" /></Button></TableCell>
               </TableRow>
             ))}
-            {!data?.items?.length && <EmptyRow cols={admin ? 12 : 11} loading={isLoading} text="No transactions match these filters" />}
+            {!data?.items?.length && <EmptyRow cols={admin ? 11 : 10} loading={isLoading} text="No transactions match these filters" />}
           </TableBody>
         </Table></div>
         <Pager page={page} pageSize={PAGE} total={data?.total ?? 0} onPage={setPage} />

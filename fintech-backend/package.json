@@ -4,15 +4,11 @@
   "private": true,
   "main": "src/server.js",
   "scripts": {
-    "dev": "node --watch src/server.js",
-    "dev:worker": "node --watch src/worker.js",
-    "start": "node src/server.js",
-    "start:worker": "node src/worker.js",
-    "worker": "node --watch src/worker.js",
+    "dev": "nodemon src/server.js",
+    "worker": "nodemon src/worker.js",
     "seed": "node prisma/seed.js",
     "prisma:generate": "prisma generate",
-    "prisma:migrate": "prisma migrate dev",
-    "prisma:deploy": "prisma migrate deploy"
+    "prisma:migrate": "prisma migrate dev"
   },
   "prisma": {
     "seed": "node prisma/seed.js"
@@ -32,6 +28,7 @@
     "jsonwebtoken": "^9.0.2",
     "mailparser": "^3.7.2",
     "multer": "^2.0.0",
+    "nodemon": "^3.1.14",
     "pino": "^9.6.0",
     "pino-http": "^10.4.0",
     "zod": "^3.24.1"

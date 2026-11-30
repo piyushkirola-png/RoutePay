@@ -1,16 +1,38 @@
-const { randomBytes } = require('crypto');
-const { Prisma } = require('@prisma/client');
-const { prisma } = require('../lib/prisma');
-const { decrypt, sha256 } = require('../lib/crypto');
-const { env } = require('../config/env');
-const { audit } = require('../common/audit');
-const { applyRules, safeTest } = require('./rules');
-const { currentRoute } = require('../modules/routing');
+const { randomBytes } = require("crypto");
+const { Prisma } = require("@prisma/client");
+const { prisma } = require("../lib/prisma");
+const { decrypt, sha256 } = require("../lib/crypto");
+const { env } = require("../config/env");
+const { audit } = require("../common/audit");
+const { applyRules, safeTest } = require("./rules");
+const { currentRoute } = require("../modules/routing");
 
 const WEAK_WINDOW_MS = 5 * 60 * 1000;
 const LINK_MATCH_WINDOW_MS = 30 * 60 * 1000;
 
-const publicId = () => 'TXN' + Date.now().toString(36).toUpperCase() + randomBytes(3).toString('hex').toUpperCase();
+function snapshotFee(rate, amount) {
+  if (!rate)
+    return {
+      appliedRateType: null,
+      appliedRateValue: null,
+      fees: new Prisma.Decimal(0),
+    };
+  const gross = Number(amount);
+  const fee =
+    rate.rateType === "PERCENTAGE"
+      ? (gross * Number(rate.rateValue)) / 100
+      : Number(rate.rateValue);
+  return {
+    appliedRateType: rate.rateType,
+    appliedRateValue: new Prisma.Decimal(rate.rateValue),
+    fees: new Prisma.Decimal(fee.toFixed(2)),
+  };
+}
+
+const publicId = () =>
+  "TXN" +
+  Date.now().toString(36).toUpperCase() +
+  randomBytes(3).toString("hex").toUpperCase();
 
 function finish(id, status, data = {}) {
   return prisma.paymentNotification.update({
@@ -22,13 +44,14 @@ function finish(id, status, data = {}) {
 async function linkDuplicate(nid, existing, sourceId, x, reason, confidence) {
   const enrich = {};
   if (!existing.payerName && x.payerName) enrich.payerName = x.payerName;
-  if (!existing.payerVpa && x.payerVpa) enrich.payerVpa = x.payerVpa.toLowerCase();
+  if (!existing.payerVpa && x.payerVpa)
+    enrich.payerVpa = x.payerVpa.toLowerCase();
   if (Object.keys(enrich).length)
     await prisma.transaction.update({
       where: { id: existing.id },
       data: enrich,
     });
-  await finish(nid, 'DUPLICATE', {
+  await finish(nid, "DUPLICATE", {
     transaction: { connect: { id: existing.id } },
     paymentSource: { connect: { id: sourceId } },
     confidence,
@@ -38,27 +61,35 @@ async function linkDuplicate(nid, existing, sourceId, x, reason, confidence) {
   });
 }
 
-// ── NEW: try to claim an open PaymentLink for this credit ─────────────────
-// Called once PaymentSource is resolved and we have amount + paid-at time.
-// Returns true if the notification is fully consumed (PAID or NEEDS_REVIEW).
-async function tryClaimPaymentLink(nid, source, x, amount, ts, reportedStatus, parser, base) {
-  // Candidate open links: same source, same amount, recent, not yet paid/expired.
+async function tryClaimPaymentLink(
+  nid,
+  source,
+  x,
+  amount,
+  ts,
+  reportedStatus,
+  parser,
+  base,
+) {
   const candidates = await prisma.paymentLink.findMany({
     where: {
       paymentSourceId: source.id,
       amount,
-      status: 'PENDING',
-      createdAt: { gte: new Date(ts.getTime() - LINK_MATCH_WINDOW_MS) },
+      status: "PENDING",
+      createdAt: {
+        gte: new Date(ts.getTime() - LINK_MATCH_WINDOW_MS),
+        lte: ts,
+      },
+      expiresAt: { gt: ts },
     },
-    orderBy: { createdAt: 'asc' },
+    orderBy: { createdAt: "asc" },
     take: 5,
   });
 
-  if (candidates.length === 0) return false; // fall through to legacy logic (walk-in / unknown payer)
+  if (candidates.length === 0) return false;
 
   if (candidates.length > 1) {
-    // Same amount, multiple open orders — never guess. Flag for manual review.
-    await finish(nid, 'NEEDS_REVIEW', {
+    await finish(nid, "NEEDS_REVIEW", {
       ...base,
       amount,
       upiRef: x.upiRef,
@@ -67,8 +98,9 @@ async function tryClaimPaymentLink(nid, source, x, amount, ts, reportedStatus, p
       txnTimestamp: ts,
       reportedStatus,
       paymentSource: { connect: { id: source.id } },
-      errorCode: 'AMBIGUOUS_PAYMENT_LINK',
-      errorMessage: 'Multiple open orders match this amount; cannot tell which order was paid',
+      errorCode: "AMBIGUOUS_PAYMENT_LINK",
+      errorMessage:
+        "Multiple open orders match this amount; cannot tell which order was paid",
       matchDetail: {
         candidateOrders: candidates.map((c) => c.orderId),
       },
@@ -78,10 +110,16 @@ async function tryClaimPaymentLink(nid, source, x, amount, ts, reportedStatus, p
 
   // Exactly one candidate → claim it.
   const link = candidates[0];
-  const dedupKey = sha256(`${source.id}|${x.upiRef?.toUpperCase() ?? link.orderId}`);
+  const dedupKey = sha256(
+    `${source.id}|${x.upiRef?.toUpperCase() ?? link.orderId}`,
+  );
 
   try {
     const txn = await prisma.$transaction(async (tx) => {
+      const merchantRate = await tx.merchantRate.findUnique({
+        where: { merchantId: link.merchantId },
+      });
+      const feeSnapshot = snapshotFee(merchantRate, amount);
       const t = await tx.transaction.create({
         data: {
           publicId: publicId(),
@@ -95,25 +133,47 @@ async function tryClaimPaymentLink(nid, source, x, amount, ts, reportedStatus, p
           payerVpa: x.payerVpa?.toLowerCase(),
           paidAt: ts,
           firstChannel: parser.channel,
+          ...feeSnapshot,
           dedupKey,
-          dedupStrength: x.upiRef ? 'HIGH' : 'MEDIUM',
-          attributionMethod: 'SOURCE_EXCLUSIVE',
-          attributionConfidence: 'HIGH',
+          dedupStrength: x.upiRef ? "HIGH" : "MEDIUM",
+          attributionMethod: "SOURCE_EXCLUSIVE",
+          attributionConfidence: "HIGH",
         },
       });
-      await tx.paymentLink.update({
-        where: { id: link.id },
-        data: {
-          status: reportedStatus === 'SUCCESS' ? 'PAID' : 'CANCELLED',
-          paidAt: ts,
-          transactionId: t.id,
-        },
-      });
-      if (reportedStatus === 'SUCCESS') {
+      if (reportedStatus === "SUCCESS") {
+        await tx.paymentLink.update({
+          where: { id: link.id },
+          data: { status: "PAID", paidAt: ts, transactionId: t.id },
+        });
+      } else {
+        await tx.transaction.update({
+          where: { id: t.id },
+          data: { paymentLinkId: null },
+        });
+      }
+      if (reportedStatus === "SUCCESS") {
         await tx.merchantQR.update({
           where: { id: link.merchantQrId },
           data: { usageCount: { increment: 1 } },
         });
+        const allocation = await tx.qRAllocation.findFirst({
+          where: { merchantQrId: link.merchantQrId, status: "ACTIVE" },
+        });
+        if (allocation) {
+          await tx.qRAllocation.update({
+            where: { id: allocation.id },
+            data: { txnCount: { increment: 1 } },
+          });
+          const fresh = await tx.qRAllocation.findUnique({
+            where: { id: allocation.id },
+          });
+          if (fresh && fresh.txnCount >= fresh.maxTransactions) {
+            await tx.qRAllocation.update({
+              where: { id: fresh.id },
+              data: { status: "EXHAUSTED" },
+            });
+          }
+        }
       }
       await tx.paymentNotification.update({
         where: { id: nid },
@@ -126,12 +186,12 @@ async function tryClaimPaymentLink(nid, source, x, amount, ts, reportedStatus, p
           txnTimestamp: ts,
           reportedStatus,
           receivingVpa: x.receivingVpa?.toLowerCase(),
-          status: 'MATCHED',
+          status: "MATCHED",
           transaction: { connect: { id: t.id } },
           paymentSource: { connect: { id: source.id } },
-          confidence: 'HIGH',
+          confidence: "HIGH",
           matchDetail: {
-            method: 'PAYMENT_LINK',
+            method: "PAYMENT_LINK",
             orderId: link.orderId,
           },
           processedAt: new Date(),
@@ -140,29 +200,38 @@ async function tryClaimPaymentLink(nid, source, x, amount, ts, reportedStatus, p
       return t;
     });
     await audit(null, {
-      action: 'TRANSACTION_CREATED',
-      entityType: 'Transaction',
+      action: "TRANSACTION_CREATED",
+      entityType: "Transaction",
       entityId: txn.id,
       merchantId: txn.merchantId,
       after: {
         publicId: txn.publicId,
         orderId: link.orderId,
-        matchedVia: 'PAYMENT_LINK',
+        matchedVia: "PAYMENT_LINK",
         channel: parser.channel,
       },
     });
     return true;
   } catch (e) {
-    // Race: another worker already claimed this link (unique transactionId) or same dedupKey.
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+    if (
+      e instanceof Prisma.PrismaClientKnownRequestError &&
+      e.code === "P2002"
+    ) {
       const existing = await prisma.transaction.findUnique({
         where: { dedupKey },
       });
       if (existing) {
-        await linkDuplicate(nid, existing, source.id, x, 'Concurrent duplicate (payment link)', 'HIGH');
+        await linkDuplicate(
+          nid,
+          existing,
+          source.id,
+          x,
+          "Concurrent duplicate (payment link)",
+          "HIGH",
+        );
         return true;
       }
-      // A second SMS/email for the same already-claimed PaymentLink → DUPLICATE.
+
       const claimed = await prisma.paymentLink.findUnique({
         where: { id: link.id },
       });
@@ -171,7 +240,14 @@ async function tryClaimPaymentLink(nid, source, x, amount, ts, reportedStatus, p
           where: { id: claimed.transactionId },
         });
         if (t) {
-          await linkDuplicate(nid, t, source.id, x, 'Payment link already paid by earlier message', 'HIGH');
+          await linkDuplicate(
+            nid,
+            t,
+            source.id,
+            x,
+            "Payment link already paid by earlier message",
+            "HIGH",
+          );
           return true;
         }
       }
@@ -182,38 +258,39 @@ async function tryClaimPaymentLink(nid, source, x, amount, ts, reportedStatus, p
 
 async function processNotification(id) {
   const n = await prisma.paymentNotification.findUnique({ where: { id } });
-  if (!n || ['MATCHED', 'DUPLICATE', 'IGNORED'].includes(n.status)) return;
+  if (!n || ["MATCHED", "DUPLICATE", "IGNORED"].includes(n.status)) return;
   await prisma.paymentNotification.update({
     where: { id },
-    data: { status: 'PROCESSING', attempts: { increment: 1 } },
+    data: { status: "PROCESSING", attempts: { increment: 1 } },
   });
 
-  let subject = '';
-  let body = '';
+  let subject = "";
+  let body = "";
   try {
     const p = JSON.parse(decrypt(n.rawPayload));
-    subject = p.subject ?? '';
-    body = p.body ?? '';
+    subject = p.subject ?? "";
+    body = p.body ?? "";
   } catch {
-    await finish(id, 'PARSE_FAILED', {
-      errorCode: 'DECRYPT_FAILED',
-      errorMessage: 'Stored message could not be read',
+    await finish(id, "PARSE_FAILED", {
+      errorCode: "DECRYPT_FAILED",
+      errorMessage: "Stored message could not be read",
     });
     return;
   }
 
-  // Parser selection — now scoped to channel so SMS parsers don't collide with email ones.
   const parsers = await prisma.notificationParser.findMany({
     where: { isActive: true, channel: n.channel },
-    orderBy: [{ priority: 'asc' }],
+    orderBy: [{ priority: "asc" }],
   });
   const parser = parsers.find(
-    (p) => safeTest(p.senderPattern, n.sender ?? '') && (!p.subjectPattern || safeTest(p.subjectPattern, subject)),
+    (p) =>
+      safeTest(p.senderPattern, n.sender ?? "") &&
+      (!p.subjectPattern || safeTest(p.subjectPattern, subject)),
   );
   if (!parser) {
-    await finish(id, 'PARSE_FAILED', {
-      errorCode: 'NO_PARSER',
-      errorMessage: 'No active parser matches this sender',
+    await finish(id, "PARSE_FAILED", {
+      errorCode: "NO_PARSER",
+      errorMessage: "No active parser matches this sender",
     });
     return;
   }
@@ -225,23 +302,23 @@ async function processNotification(id) {
   };
 
   if (!x.isCredit) {
-    await finish(id, 'IGNORED', {
+    await finish(id, "IGNORED", {
       ...base,
-      matchDetail: { reason: 'Not a credit alert' },
+      matchDetail: { reason: "Not a credit alert" },
     });
     return;
   }
   if (!x.amount) {
-    await finish(id, 'PARSE_FAILED', {
+    await finish(id, "PARSE_FAILED", {
       ...base,
-      errorCode: 'NO_AMOUNT',
-      errorMessage: 'Could not read an amount from this message',
+      errorCode: "NO_AMOUNT",
+      errorMessage: "Could not read an amount from this message",
     });
     return;
   }
 
   const ts = x.txnTimestamp ?? n.receivedAt;
-  const reportedStatus = x.isFailure ? 'FAILED' : 'SUCCESS';
+  const reportedStatus = x.isFailure ? "FAILED" : "SUCCESS";
   const payerVpa = x.payerVpa?.toLowerCase();
   const amount = new Prisma.Decimal(x.amount);
   await prisma.paymentNotification.update({
@@ -265,51 +342,67 @@ async function processNotification(id) {
       })
     : null;
   if (!x.receivingVpa && x.receivingAccountLast4) {
-    // Match last4 by suffix: DB may have 4 digits, SMS may show fewer (ICICI shows XX738).
     const accounts = await prisma.bankAccount.findMany({
-      where: { status: 'ACTIVE' },
-      include: { sources: { where: { status: 'ACTIVE' } } },
+      where: { status: "ACTIVE" },
+      include: { sources: { where: { status: "ACTIVE" } } },
     });
-    const accountsMatching = accounts.filter((a) => a.accountLast4.endsWith(x.receivingAccountLast4));
+    const accountsMatching = accounts.filter((a) =>
+      a.accountLast4.endsWith(x.receivingAccountLast4),
+    );
     const cands = accountsMatching.flatMap((a) => a.sources);
     if (cands.length > 1) {
-      await finish(id, 'NEEDS_REVIEW', {
-        errorCode: 'AMBIGUOUS_ACCOUNT',
-        errorMessage: 'More than one UPI ID exists on this account; the alert does not say which',
+      await finish(id, "NEEDS_REVIEW", {
+        errorCode: "AMBIGUOUS_ACCOUNT",
+        errorMessage:
+          "More than one UPI ID exists on this account; the alert does not say which",
         matchDetail: { accountLast4: x.receivingAccountLast4 },
       });
       return;
     }
     source = cands[0] ?? null;
   }
-  if (!source || source.status !== 'ACTIVE') {
-    await finish(id, 'UNMATCHED', {
-      errorCode: 'SOURCE_NOT_FOUND',
-      errorMessage: 'The receiving account or UPI ID in this alert is not registered',
+  if (!source || source.status !== "ACTIVE") {
+    await finish(id, "UNMATCHED", {
+      errorCode: "SOURCE_NOT_FOUND",
+      errorMessage:
+        "The receiving account or UPI ID in this alert is not registered",
     });
     return;
   }
 
-  // ── NEW: PaymentLink-first matcher ───────────────────────────────────────
-  // If this credit corresponds to an open order, claim it and stop.
-  const claimed = await tryClaimPaymentLink(id, source, x, amount, ts, reportedStatus, parser, base);
+  const claimed = await tryClaimPaymentLink(
+    id,
+    source,
+    x,
+    amount,
+    ts,
+    reportedStatus,
+    parser,
+    base,
+  );
   if (claimed) return;
-  // ── END NEW ──────────────────────────────────────────────────────────────
-
-  // Duplicate detection (legacy path for walk-in / unknown-order payments)
-  const payerKey = (payerVpa ?? x.payerName ?? '').toLowerCase();
+  const payerKey = (payerVpa ?? x.payerName ?? "").toLowerCase();
   let dedupKey;
   let strength;
   if (x.upiRef) {
     dedupKey = sha256(`${source.id}|${x.upiRef.toUpperCase()}`);
-    strength = 'HIGH';
+    strength = "HIGH";
   } else {
-    dedupKey = sha256(`${source.id}|${amount.toFixed(2)}|${payerKey}|${ts.toISOString().slice(0, 16)}`);
-    strength = 'LOW';
+    dedupKey = sha256(
+      `${source.id}|${amount.toFixed(2)}|${payerKey}|${ts.toISOString().slice(0, 16)}`,
+    );
+    strength = "LOW";
   }
   const sameKey = await prisma.transaction.findUnique({ where: { dedupKey } });
   if (sameKey) {
-    await linkDuplicate(id, sameKey, source.id, x, x.upiRef ? 'Same UPI reference' : 'Same amount, payer and minute', x.upiRef ? 'HIGH' : 'MEDIUM');
+    await linkDuplicate(
+      id,
+      sameKey,
+      source.id,
+      x,
+      x.upiRef ? "Same UPI reference" : "Same amount, payer and minute",
+      x.upiRef ? "HIGH" : "MEDIUM",
+    );
     return;
   }
   if (!x.upiRef) {
@@ -325,16 +418,26 @@ async function processNotification(id) {
     });
     if (near.length) {
       const same = near.filter(
-        (c) => payerKey && [c.payerVpa, c.payerName].some((v) => v?.toLowerCase() === payerKey),
+        (c) =>
+          payerKey &&
+          [c.payerVpa, c.payerName].some((v) => v?.toLowerCase() === payerKey),
       );
       if (same.length === 1) {
-        await linkDuplicate(id, same[0], source.id, x, 'Same amount and payer within 5 minutes', 'MEDIUM');
+        await linkDuplicate(
+          id,
+          same[0],
+          source.id,
+          x,
+          "Same amount and payer within 5 minutes",
+          "MEDIUM",
+        );
         return;
       }
       if (!payerKey || near.some((c) => !c.payerVpa && !c.payerName)) {
-        await finish(id, 'NEEDS_REVIEW', {
-          errorCode: 'POSSIBLE_DUPLICATE',
-          errorMessage: 'No UPI reference and a similar payment already exists; cannot tell if this is the same payment',
+        await finish(id, "NEEDS_REVIEW", {
+          errorCode: "POSSIBLE_DUPLICATE",
+          errorMessage:
+            "No UPI reference and a similar payment already exists; cannot tell if this is the same payment",
           matchDetail: {
             similarTransactions: near.map((c) => c.publicId),
           },
@@ -355,28 +458,29 @@ async function processNotification(id) {
   });
   const merchantIds = [...new Set(links.map((l) => l.merchantId))];
   let merchantId;
-  let method = 'SOURCE_EXCLUSIVE';
-  let conf = 'HIGH';
+  let method = "SOURCE_EXCLUSIVE";
+  let conf = "HIGH";
   let qrId;
   let allocationId;
 
   if (merchantIds.length === 0) {
-    await finish(id, 'UNMATCHED', {
+    await finish(id, "UNMATCHED", {
       paymentSource: { connect: { id: source.id } },
-      errorCode: 'NO_MERCHANT_LINK',
-      errorMessage: 'This UPI ID is not linked to any merchant for the payment time',
+      errorCode: "NO_MERCHANT_LINK",
+      errorMessage:
+        "This UPI ID is not linked to any merchant for the payment time",
     });
     return;
   }
   if (merchantIds.length === 1) {
     merchantId = merchantIds[0];
-    // Route credits through the active allocation. When its time or transaction
-    // allowance is over, currentRoute closes it and advances to the next QR.
-    const route = await prisma.$transaction((tx) => currentRoute(tx, merchantId, source.id, ts));
+    const route = await prisma.$transaction((tx) =>
+      currentRoute(tx, merchantId, source.id, ts),
+    );
     if (route) {
       allocationId = route.id;
       qrId = route.merchantQrId;
-      method = 'ALLOCATION_WINDOW';
+      method = "ALLOCATION_WINDOW";
     }
   } else {
     const grace = env.ALLOCATION_GRACE_SECONDS * 1000;
@@ -389,17 +493,18 @@ async function processNotification(id) {
     });
     const ms = [...new Set(allocs.map((a) => a.merchantId))];
     if (ms.length !== 1) {
-      await finish(id, 'NEEDS_REVIEW', {
+      await finish(id, "NEEDS_REVIEW", {
         paymentSource: { connect: { id: source.id } },
-        errorCode: 'AMBIGUOUS_MERCHANT',
-        errorMessage: 'Several merchants share this UPI ID and the payment time does not point to one',
+        errorCode: "AMBIGUOUS_MERCHANT",
+        errorMessage:
+          "Several merchants share this UPI ID and the payment time does not point to one",
         matchDetail: { candidateMerchantIds: merchantIds },
       });
       return;
     }
     merchantId = ms[0];
-    method = 'ALLOCATION_WINDOW';
-    conf = 'MEDIUM';
+    method = "ALLOCATION_WINDOW";
+    conf = "MEDIUM";
     if (allocs.length === 1) {
       allocationId = allocs[0].id;
       qrId = allocs[0].merchantQrId;
@@ -413,6 +518,10 @@ async function processNotification(id) {
   };
   try {
     const txn = await prisma.$transaction(async (tx) => {
+      const merchantRate = await tx.merchantRate.findUnique({
+        where: { merchantId },
+      });
+      const feeSnapshot = snapshotFee(merchantRate, amount);
       const t = await tx.transaction.create({
         data: {
           publicId: publicId(),
@@ -427,13 +536,14 @@ async function processNotification(id) {
           payerVpa,
           paidAt: ts,
           firstChannel: parser.channel,
+          ...feeSnapshot,
           dedupKey,
           dedupStrength: strength,
           attributionMethod: method,
           attributionConfidence: conf,
         },
       });
-      if (qrId && reportedStatus === 'SUCCESS')
+      if (qrId && reportedStatus === "SUCCESS")
         await tx.merchantQR.update({
           where: { id: qrId },
           data: { usageCount: { increment: 1 } },
@@ -444,14 +554,19 @@ async function processNotification(id) {
           data: { txnCount: { increment: 1 } },
         });
       if (allocationId) {
-        const allocation = await tx.qRAllocation.findUnique({ where: { id: allocationId } });
+        const allocation = await tx.qRAllocation.findUnique({
+          where: { id: allocationId },
+        });
         if (allocation && allocation.txnCount >= allocation.maxTransactions)
-          await tx.qRAllocation.update({ where: { id: allocationId }, data: { status: 'EXHAUSTED' } });
+          await tx.qRAllocation.update({
+            where: { id: allocationId },
+            data: { status: "EXHAUSTED" },
+          });
       }
       await tx.paymentNotification.update({
         where: { id },
         data: {
-          status: 'MATCHED',
+          status: "MATCHED",
           transaction: { connect: { id: t.id } },
           paymentSource: { connect: { id: source.id } },
           confidence: conf,
@@ -464,19 +579,29 @@ async function processNotification(id) {
       return t;
     });
     await audit(null, {
-      action: 'TRANSACTION_CREATED',
-      entityType: 'Transaction',
+      action: "TRANSACTION_CREATED",
+      entityType: "Transaction",
       entityId: txn.id,
       merchantId: txn.merchantId,
       after: { publicId: txn.publicId, amount: x.amount, method, conf },
     });
   } catch (e) {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+    if (
+      e instanceof Prisma.PrismaClientKnownRequestError &&
+      e.code === "P2002"
+    ) {
       const existing = await prisma.transaction.findUnique({
         where: { dedupKey },
       });
       if (existing) {
-        await linkDuplicate(id, existing, source.id, x, 'Concurrent duplicate', 'HIGH');
+        await linkDuplicate(
+          id,
+          existing,
+          source.id,
+          x,
+          "Concurrent duplicate",
+          "HIGH",
+        );
         return;
       }
     }

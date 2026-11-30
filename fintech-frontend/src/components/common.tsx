@@ -43,6 +43,10 @@ const STATUS_STYLE: Record<string, { label: string; variant: 'success' | 'destru
   PARSE_FAILED: { label: 'Parse failed', variant: 'destructive' },
   ACTIVE: { label: 'Active', variant: 'success' },
   INACTIVE: { label: 'Inactive', variant: 'muted' },
+  PAID: { label: 'Paid', variant: 'success' },
+  PENDING: { label: 'Pending', variant: 'warning' },
+  EXPIRED: { label: 'Expired', variant: 'muted' },
+  CANCELLED: { label: 'Cancelled', variant: 'destructive' },
 };
 export function StatusBadge({ status }: { status: string }) {
   const s = STATUS_STYLE[status] ?? { label: status, variant: 'outline' as const };

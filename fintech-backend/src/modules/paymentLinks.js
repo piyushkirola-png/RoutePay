@@ -1,17 +1,16 @@
-const { Router } = require('express');
-const { z } = require('zod');
-const rateLimit = require('express-rate-limit');
-const { prisma } = require('../lib/prisma');
-const { AppError } = require('../common/errors');
-const { ah, parse } = require('../common/http');
-const { audit } = require('../common/audit');
-const { apiKeyAuth } = require('./publicApi');
-const { authenticate, requireRole } = require('../common/auth');
+const { Router } = require("express");
+const { z } = require("zod");
+const rateLimit = require("express-rate-limit");
+const { prisma } = require("../lib/prisma");
+const { AppError } = require("../common/errors");
+const { ah, parse } = require("../common/http");
+const { audit } = require("../common/audit");
+const { apiKeyAuth } = require("./publicApi");
+const { authenticate, requireRole } = require("../common/auth");
 
 const publicPayRouter = Router();
 const merchantPayRouter = Router();
 
-// End customers hit this — strict per-IP rate limit.
 const payLimiter = rateLimit({
   windowMs: 60_000,
   limit: 60,
@@ -31,7 +30,7 @@ const statusQuerySchema = z.object({
 });
 
 function buildUpiLink(opts) {
-  const enc = (s) => encodeURIComponent(s).replace(/%40/g, '@');
+  const enc = (s) => encodeURIComponent(s).replace(/%40/g, "@");
   return (
     `upi://pay?pa=${enc(opts.vpa)}` +
     `&pn=${enc(opts.name)}` +
@@ -41,7 +40,6 @@ function buildUpiLink(opts) {
   );
 }
 
-// ── Core generator: shared by session route and API-key route ─────────────
 async function createPaymentLink(opts) {
   const qr = await prisma.merchantQR.findUnique({
     where: { qrIdentifier: opts.qrIdentifier },
@@ -52,17 +50,41 @@ async function createPaymentLink(opts) {
     },
   });
 
-  if (!qr) throw new AppError(404, 'QR_NOT_FOUND', 'QR not found');
-  if (qr.merchantId !== opts.merchantId) throw new AppError(403, 'FORBIDDEN', 'QR does not belong to this merchant');
-  if (qr.status !== 'ACTIVE') throw new AppError(410, 'QR_INACTIVE', 'QR is not active');
-  if (qr.merchant.status !== 'ACTIVE') throw new AppError(410, 'MERCHANT_INACTIVE', 'Merchant is not active');
-  if (!qr.paymentSource || qr.paymentSource.status !== 'ACTIVE')
-    throw new AppError(409, 'NO_PAYMENT_SOURCE', 'This QR has no active payment source');
+  if (!qr) throw new AppError(404, "QR_NOT_FOUND", "QR not found");
+  if (qr.merchantId !== opts.merchantId)
+    throw new AppError(403, "FORBIDDEN", "QR does not belong to this merchant");
+  if (qr.status !== "ACTIVE")
+    throw new AppError(410, "QR_INACTIVE", "QR is not active");
+  if (qr.merchant.status !== "ACTIVE")
+    throw new AppError(410, "MERCHANT_INACTIVE", "Merchant is not active");
+  if (!qr.paymentSource || qr.paymentSource.status !== "ACTIVE")
+    throw new AppError(
+      409,
+      "NO_PAYMENT_SOURCE",
+      "This QR has no active payment source",
+    );
 
   if (qr.config) {
     const ageSec = (Date.now() - qr.createdAt.getTime()) / 1000;
-    if (ageSec > qr.config.durationSeconds) throw new AppError(410, 'QR_EXPIRED', 'QR window has expired');
-    if (qr.usageCount >= qr.config.maxTransactions) throw new AppError(429, 'QR_LIMIT_REACHED', 'QR max transactions reached');
+    if (ageSec > qr.config.durationSeconds)
+      throw new AppError(410, "QR_EXPIRED", "QR window has expired");
+    if (qr.usageCount >= qr.config.maxTransactions)
+      throw new AppError(
+        429,
+        "QR_LIMIT_REACHED",
+        "QR max transactions reached",
+      );
+  }
+
+  const rate = await prisma.merchantRate.findUnique({
+    where: { merchantId: opts.merchantId },
+  });
+  if (!rate) {
+    throw new AppError(
+      409,
+      "RATE_NOT_CONFIGURED",
+      "A merchant rate must be configured before payment links can be created. Ask an administrator to set your rate.",
+    );
   }
 
   const link = await prisma.merchantPaymentSource.findFirst({
@@ -73,22 +95,41 @@ async function createPaymentLink(opts) {
       OR: [{ validTo: null }, { validTo: { gte: new Date() } }],
     },
   });
-  if (!link) throw new AppError(409, 'SOURCE_REVOKED', 'The payment source link is no longer valid');
+  if (!link)
+    throw new AppError(
+      409,
+      "SOURCE_REVOKED",
+      "The payment source link is no longer valid",
+    );
 
   const existing = await prisma.paymentLink.findUnique({
-    where: { merchantId_orderId: { merchantId: opts.merchantId, orderId: opts.orderId } },
+    where: {
+      merchantId_orderId: {
+        merchantId: opts.merchantId,
+        orderId: opts.orderId,
+      },
+    },
   });
   if (existing) {
-    if (existing.status === 'PENDING' && existing.expiresAt < new Date()) {
-      await prisma.paymentLink.update({ where: { id: existing.id }, data: { status: 'EXPIRED' } });
-      throw new AppError(410, 'LINK_EXPIRED', 'This order link has expired');
+    if (existing.status === "PENDING" && existing.expiresAt < new Date()) {
+      await prisma.paymentLink.update({
+        where: { id: existing.id },
+        data: { status: "EXPIRED" },
+      });
+      throw new AppError(410, "LINK_EXPIRED", "This order link has expired");
     }
     return existing;
   }
 
   const ps = qr.paymentSource;
-  const payeeName = ps.displayName ?? qr.merchant.profile?.businessName ?? qr.merchant.name;
-  const deepLink = buildUpiLink({ vpa: ps.vpa, name: payeeName, amount: opts.amount, orderId: opts.orderId });
+  const payeeName =
+    ps.displayName ?? qr.merchant.profile?.businessName ?? qr.merchant.name;
+  const deepLink = buildUpiLink({
+    vpa: ps.vpa,
+    name: payeeName,
+    amount: opts.amount,
+    orderId: opts.orderId,
+  });
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
   return prisma.paymentLink.create({
@@ -98,7 +139,7 @@ async function createPaymentLink(opts) {
       merchantQrId: qr.id,
       paymentSourceId: ps.id,
       amount: opts.amount,
-      currency: 'INR',
+      currency: "INR",
       deepLink,
       expectedVpa: ps.vpa,
       accountLast4: ps.bankAccount?.accountLast4 ?? null,
@@ -107,14 +148,14 @@ async function createPaymentLink(opts) {
   });
 }
 
-// ── Session-authenticated route for the merchant UI ──────────────────────
 merchantPayRouter.post(
-  '/',
+  "/",
   authenticate,
-  requireRole('MERCHANT'),
+  requireRole("MERCHANT"),
   ah(async (req, res) => {
     const { orderId, amount, qrIdentifier } = parse(createSchema, req.body);
-    if (!qrIdentifier) throw new AppError(400, 'VALIDATION_ERROR', 'qrIdentifier is required');
+    if (!qrIdentifier)
+      throw new AppError(400, "VALIDATION_ERROR", "qrIdentifier is required");
     const created = await createPaymentLink({
       qrIdentifier,
       merchantId: req.auth.merchantId,
@@ -122,8 +163,8 @@ merchantPayRouter.post(
       amount,
     });
     await audit(req, {
-      action: 'PAYMENT_LINK_GENERATED',
-      entityType: 'PaymentLink',
+      action: "PAYMENT_LINK_GENERATED",
+      entityType: "PaymentLink",
       entityId: created.id,
       merchantId: created.merchantId,
       after: { orderId, amount },
@@ -137,9 +178,8 @@ merchantPayRouter.post(
   }),
 );
 
-// ── API-key authenticated route for external systems ─────────────────────
 publicPayRouter.post(
-  '/:qrIdentifier',
+  "/:qrIdentifier",
   payLimiter,
   apiKeyAuth,
   ah(async (req, res) => {
@@ -151,11 +191,11 @@ publicPayRouter.post(
       amount,
     });
     await audit(null, {
-      action: 'PAYMENT_LINK_GENERATED',
-      entityType: 'PaymentLink',
+      action: "PAYMENT_LINK_GENERATED",
+      entityType: "PaymentLink",
       entityId: created.id,
       merchantId: created.merchantId,
-      after: { orderId, amount, channel: 'API_KEY' },
+      after: { orderId, amount, channel: "API_KEY" },
     });
     res.status(201).json({
       orderId: created.orderId,
@@ -166,16 +206,18 @@ publicPayRouter.post(
   }),
 );
 
-// ── Public status polling for the customer pay page ──────────────────────
 publicPayRouter.get(
-  '/:qrIdentifier/status',
+  "/:qrIdentifier/status",
   payLimiter,
   ah(async (req, res) => {
     const { qrIdentifier } = req.params;
     const { orderId } = parse(statusQuerySchema, req.query);
 
-    const qr = await prisma.merchantQR.findUnique({ where: { qrIdentifier }, select: { merchantId: true } });
-    if (!qr) throw new AppError(404, 'QR_NOT_FOUND', 'QR not found');
+    const qr = await prisma.merchantQR.findUnique({
+      where: { qrIdentifier },
+      select: { merchantId: true },
+    });
+    if (!qr) throw new AppError(404, "QR_NOT_FOUND", "QR not found");
 
     const link = await prisma.paymentLink.findUnique({
       where: { merchantId_orderId: { merchantId: qr.merchantId, orderId } },
@@ -189,11 +231,16 @@ publicPayRouter.get(
         transaction: { select: { publicId: true, upiRef: true, paidAt: true } },
       },
     });
-    if (!link) throw new AppError(404, 'LINK_NOT_FOUND', 'No such order');
+    if (!link) throw new AppError(404, "LINK_NOT_FOUND", "No such order");
 
-    if (link.status === 'PENDING' && link.expiresAt < new Date()) {
-      await prisma.paymentLink.update({ where: { merchantId_orderId: { merchantId: qr.merchantId, orderId } }, data: { status: 'EXPIRED' } }).catch(() => undefined);
-      return res.json({ ...link, status: 'EXPIRED' });
+    if (link.status === "PENDING" && link.expiresAt < new Date()) {
+      await prisma.paymentLink
+        .update({
+          where: { merchantId_orderId: { merchantId: qr.merchantId, orderId } },
+          data: { status: "EXPIRED" },
+        })
+        .catch(() => undefined);
+      return res.json({ ...link, status: "EXPIRED" });
     }
     res.json(link);
   }),

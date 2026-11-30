@@ -1,5 +1,5 @@
-const { z } = require('zod');
-const { AppError } = require('./errors');
+const { z } = require("zod");
+const { AppError } = require("./errors");
 
 const ah = (fn) => (req, res, next) => {
   fn(req, res, next).catch(next);
@@ -8,7 +8,12 @@ const ah = (fn) => (req, res, next) => {
 function parse(schema, data) {
   const r = schema.safeParse(data);
   if (!r.success) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid input', r.error.flatten().fieldErrors);
+    throw new AppError(
+      400,
+      "VALIDATION_ERROR",
+      "Invalid input",
+      r.error.flatten().fieldErrors,
+    );
   }
   return r.data;
 }
@@ -18,7 +23,7 @@ const pageSchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
 
-const emptyToUndef = (v) => (v === '' || v === null ? undefined : v);
+const emptyToUndef = (v) => (v === "" || v === null ? undefined : v);
 
 const dateRange = (from, to) => {
   const r = {};
@@ -32,8 +37,16 @@ const dateRange = (from, to) => {
 };
 
 function merchantIdOf(req) {
-  if (!req.auth?.merchantId) throw new AppError(403, 'FORBIDDEN', 'Merchant account required');
+  if (!req.auth?.merchantId)
+    throw new AppError(403, "FORBIDDEN", "Merchant account required");
   return req.auth.merchantId;
 }
 
-module.exports = { ah, parse, pageSchema, emptyToUndef, dateRange, merchantIdOf };
+module.exports = {
+  ah,
+  parse,
+  pageSchema,
+  emptyToUndef,
+  dateRange,
+  merchantIdOf,
+};

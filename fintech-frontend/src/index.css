@@ -36,7 +36,10 @@
   body {
     @apply bg-background text-foreground font-sans antialiased;
   }
-  button, input, select, textarea {
+  button,
+  input,
+  select,
+  textarea {
     @apply max-w-full;
   }
 }

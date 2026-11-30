@@ -1,11 +1,19 @@
-import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { api, registerAuthLost, setToken } from './api';
+import {
+  createContext,
+  ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { api, registerAuthLost, setToken } from "./api";
 
 export interface AuthUser {
   id: string;
   email: string;
-  role: 'ADMIN' | 'MERCHANT';
+  role: "ADMIN" | "MERCHANT";
   merchantId: string | null;
 }
 interface Ctx {
@@ -16,7 +24,8 @@ interface Ctx {
 }
 const AuthContext = createContext<Ctx>(null as unknown as Ctx);
 export const useAuth = () => useContext(AuthContext);
-export const homeFor = (role: AuthUser['role']) => (role === 'ADMIN' ? '/admin' : '/merchant');
+export const homeFor = (role: AuthUser["role"]) =>
+  role === "ADMIN" ? "/admin" : "/merchant";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -29,7 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       qc.clear();
     });
     api
-      .post('/auth/refresh')
+      .post("/auth/refresh")
       .then((r) => {
         setToken(r.data.accessToken);
         setUser(r.data.user);
@@ -39,19 +48,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [qc]);
 
   const login = useCallback(async (email: string, password: string) => {
-    const r = await api.post('/auth/login', { email, password });
+    const r = await api.post("/auth/login", { email, password });
     setToken(r.data.accessToken);
     setUser(r.data.user);
     return r.data.user as AuthUser;
   }, []);
 
   const logout = useCallback(async () => {
-    await api.post('/auth/logout').catch(() => undefined);
+    await api.post("/auth/logout").catch(() => undefined);
     setToken(null);
     setUser(null);
     qc.clear();
   }, [qc]);
 
-  const value = useMemo(() => ({ user, loading, login, logout }), [user, loading, login, logout]);
+  const value = useMemo(
+    () => ({ user, loading, login, logout }),
+    [user, loading, login, logout],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

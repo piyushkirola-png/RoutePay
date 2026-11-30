@@ -1,6 +1,6 @@
 function safeTest(pattern, value) {
   try {
-    return new RegExp(pattern, 'i').test(value);
+    return new RegExp(pattern, "i").test(value);
   } catch {
     return false;
   }
@@ -9,7 +9,7 @@ function safeTest(pattern, value) {
 function capture(pattern, text) {
   if (!pattern) return undefined;
   try {
-    return new RegExp(pattern, 'i').exec(text)?.[1]?.trim() || undefined;
+    return new RegExp(pattern, "i").exec(text)?.[1]?.trim() || undefined;
   } catch {
     return undefined;
   }
@@ -17,7 +17,7 @@ function capture(pattern, text) {
 
 function applyRules(rules, rawText, fallbackTime) {
   const text = rawText.slice(0, 20000);
-  const amountRaw = capture(rules.amountPattern, text)?.replace(/[,\s]/g, '');
+  const amountRaw = capture(rules.amountPattern, text)?.replace(/[,\s]/g, "");
   const amount =
     amountRaw && /^\d+(\.\d{1,2})?$/.test(amountRaw) && Number(amountRaw) > 0
       ? amountRaw
@@ -26,7 +26,9 @@ function applyRules(rules, rawText, fallbackTime) {
   const parsedWhen = when ? new Date(when) : undefined;
   return {
     isCredit: safeTest(rules.creditPattern, text),
-    isFailure: rules.failurePattern ? safeTest(rules.failurePattern, text) : false,
+    isFailure: rules.failurePattern
+      ? safeTest(rules.failurePattern, text)
+      : false,
     amount,
     upiRef: capture(rules.upiRefPattern, text),
     payerVpa: capture(rules.payerVpaPattern, text),
@@ -34,7 +36,9 @@ function applyRules(rules, rawText, fallbackTime) {
     receivingVpa: capture(rules.receivingVpaPattern, text),
     receivingAccountLast4: capture(rules.receivingAccountLast4Pattern, text),
     txnTimestamp:
-      parsedWhen && !Number.isNaN(parsedWhen.getTime()) ? parsedWhen : fallbackTime,
+      parsedWhen && !Number.isNaN(parsedWhen.getTime())
+        ? parsedWhen
+        : fallbackTime,
     orderId: capture(rules.orderIdPattern, text),
   };
 }

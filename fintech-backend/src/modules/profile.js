@@ -1,22 +1,25 @@
-const { Router } = require('express');
-const { z } = require('zod');
-const { prisma } = require('../lib/prisma');
-const { ah, emptyToUndef, merchantIdOf, parse } = require('../common/http');
-const { audit } = require('../common/audit');
+const { Router } = require("express");
+const { z } = require("zod");
+const { prisma } = require("../lib/prisma");
+const { ah, emptyToUndef, merchantIdOf, parse } = require("../common/http");
+const { audit } = require("../common/audit");
 
 const merchantProfileRouter = Router();
 
 merchantProfileRouter.get(
-  '/',
+  "/",
   ah(async (req, res) => {
     const merchantId = merchantIdOf(req);
-    const m = await prisma.merchant.findUniqueOrThrow({ where: { id: merchantId }, select: { code: true, name: true, profile: true } });
+    const m = await prisma.merchant.findUniqueOrThrow({
+      where: { id: merchantId },
+      select: { code: true, name: true, profile: true },
+    });
     res.json(m);
   }),
 );
 
 merchantProfileRouter.put(
-  '/',
+  "/",
   ah(async (req, res) => {
     const merchantId = merchantIdOf(req);
     const opt = (s) => z.preprocess(emptyToUndef, s.optional());
@@ -29,8 +32,17 @@ merchantProfileRouter.put(
       }),
       req.body,
     );
-    const row = await prisma.businessProfile.update({ where: { merchantId }, data: b });
-    await audit(req, { action: 'BUSINESS_PROFILE_UPDATED', entityType: 'BusinessProfile', entityId: row.id, merchantId, after: b });
+    const row = await prisma.businessProfile.update({
+      where: { merchantId },
+      data: b,
+    });
+    await audit(req, {
+      action: "BUSINESS_PROFILE_UPDATED",
+      entityType: "BusinessProfile",
+      entityId: row.id,
+      merchantId,
+      after: b,
+    });
     res.json(row);
   }),
 );

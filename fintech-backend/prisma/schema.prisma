@@ -27,7 +27,6 @@ enum Channel {
   EMAIL
 }
 
-// Internal processing states (never shown as merchant payment status)
 enum NotifStatus {
   RECEIVED
   PROCESSING
@@ -103,7 +102,6 @@ model User {
   passwordHash String
   role         Role
   status       ActiveStatus @default(ACTIVE)
-  // One login per merchant. NULL for ADMIN.
   merchantId   String?      @unique
   merchant     Merchant?    @relation(fields: [merchantId], references: [id], onDelete: Restrict)
   sessions     Session[]
@@ -143,7 +141,6 @@ model Merchant {
   paymentLinks    PaymentLink[]
 }
 
-// Commercial terms are controlled by administrators. Merchants can only read their own rate.
 model MerchantRate {
   id          String           @id @default(uuid())
   merchantId  String           @unique
@@ -169,7 +166,6 @@ model BusinessProfile {
   updatedAt     DateTime @updatedAt
 }
 
-// Never store full account numbers.
 model BankAccount {
   id           String          @id @default(uuid())
   label        String
@@ -181,7 +177,6 @@ model BankAccount {
   updatedAt    DateTime        @updatedAt
 }
 
-// A receiving handle (VPA) under a bank account.
 model PaymentSource {
   id            String                  @id @default(uuid())
   bankAccountId String
@@ -201,7 +196,6 @@ model PaymentSource {
   @@index([bankAccountId])
 }
 
-// Many-to-many with validity window: a source can be exclusive to one merchant or shared.
 model MerchantPaymentSource {
   id              String        @id @default(uuid())
   merchantId      String
@@ -243,7 +237,6 @@ model MerchantQR {
   @@index([paymentSourceId])
 }
 
-// Platform-side controls only. The underlying UPI QR never technically expires.
 model QRConfiguration {
   id              String     @id @default(uuid())
   merchantQrId    String     @unique
@@ -255,7 +248,6 @@ model QRConfiguration {
   updatedAt       DateTime   @updatedAt
 }
 
-// Table is ready; the allocation WORKFLOW is intentionally not built (not finalised).
 model QRAllocation {
   id              String           @id @default(uuid())
   merchantQrId    String

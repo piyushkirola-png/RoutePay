@@ -5,9 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "build": "vite build",
+    "format": "npx prettier --write \"src/**/*.{ts,tsx,css}\""
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.1.1",

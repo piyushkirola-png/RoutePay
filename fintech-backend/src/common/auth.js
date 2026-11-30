@@ -1,10 +1,11 @@
-const jwt = require('jsonwebtoken');
-const { env } = require('../config/env');
-const { AppError } = require('./errors');
+const jwt = require("jsonwebtoken");
+const { env } = require("../config/env");
+const { AppError } = require("./errors");
 
 function authenticate(req, _res, next) {
   const h = req.headers.authorization;
-  if (!h?.startsWith('Bearer ')) throw new AppError(401, 'UNAUTHENTICATED', 'Please sign in');
+  if (!h?.startsWith("Bearer "))
+    throw new AppError(401, "UNAUTHENTICATED", "Please sign in");
   try {
     const p = jwt.verify(h.slice(7), env.JWT_ACCESS_SECRET);
     req.auth = {
@@ -14,13 +15,21 @@ function authenticate(req, _res, next) {
     };
     next();
   } catch {
-    throw new AppError(401, 'TOKEN_INVALID', 'Session expired, please sign in again');
+    throw new AppError(
+      401,
+      "TOKEN_INVALID",
+      "Session expired, please sign in again",
+    );
   }
 }
 
 const requireRole = (role) => (req, _res, next) => {
   if (req.auth?.role !== role) {
-    throw new AppError(403, 'FORBIDDEN', 'You do not have access to this resource');
+    throw new AppError(
+      403,
+      "FORBIDDEN",
+      "You do not have access to this resource",
+    );
   }
   next();
 };

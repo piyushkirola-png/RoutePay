@@ -95,14 +95,12 @@ adminRoutingRouter.get(
       currentRoute(tx, req.params.merchantId),
     );
     if (!route)
-      return res
-        .status(404)
-        .json({
-          error: {
-            code: "NO_ELIGIBLE_QR",
-            message: "No eligible QR remains in this routing queue",
-          },
-        });
+      return res.status(404).json({
+        error: {
+          code: "NO_ELIGIBLE_QR",
+          message: "No eligible QR remains in this routing queue",
+        },
+      });
     res.json(route);
   }),
 );

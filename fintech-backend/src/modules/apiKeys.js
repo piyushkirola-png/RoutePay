@@ -9,7 +9,6 @@ const { audit } = require("../common/audit");
 
 const merchantApiKeysRouter = Router();
 
-// Optional module: stays dark until FEATURE_API_KEYS=true.
 merchantApiKeysRouter.use((_req, _res, next) => {
   if (!env.FEATURE_API_KEYS)
     throw new AppError(404, "FEATURE_DISABLED", "API keys are not enabled yet");
@@ -64,7 +63,7 @@ merchantApiKeysRouter.post(
       entityId: row.id,
       merchantId,
     });
-    res.status(201).json({ ...masked(row), secret }); // the only time the secret is ever returned
+    res.status(201).json({ ...masked(row), secret });
   }),
 );
 
@@ -88,6 +87,25 @@ merchantApiKeysRouter.post(
       merchantId,
     });
     res.json({ ...masked(row), secret });
+  }),
+);
+
+merchantApiKeysRouter.delete(
+  "/:id",
+  ah(async (req, res) => {
+    const merchantId = merchantIdOf(req);
+    const existing = await prisma.apiKey.findFirst({
+      where: { id: req.params.id, merchantId },
+    });
+    if (!existing) throw new AppError(404, "NOT_FOUND", "API key not found");
+    await prisma.apiKey.delete({ where: { id: existing.id } });
+    await audit(req, {
+      action: "API_KEY_DELETED",
+      entityType: "ApiKey",
+      entityId: existing.id,
+      merchantId,
+    });
+    res.json({ ok: true });
   }),
 );
 

@@ -1,13 +1,18 @@
 const { Router } = require("express");
 const { z } = require("zod");
 const rateLimit = require("express-rate-limit");
+const { Prisma } = require("@prisma/client");
 const { prisma } = require("../lib/prisma");
 const { AppError } = require("../common/errors");
 const { ah, parse } = require("../common/http");
 const { audit } = require("../common/audit");
-const { apiKeyAuth } = require("./publicApi");
+const { apiKeyAuth, apiKeyLimiter } = require("./publicApi");
 const { authenticate, requireRole } = require("../common/auth");
-const { assertQrAvailable, resetExpiredQrUsageWindows } = require('../lib/qrUsage');
+const {
+  assertQrAvailable,
+  resetExpiredQrUsageWindows,
+} = require("../lib/qrUsage");
+const { assertRateCoverage } = require("../lib/rates");
 
 const publicPayRouter = Router();
 const merchantPayRouter = Router();
@@ -67,20 +72,18 @@ async function createPaymentLink(opts) {
 
   if (qr.config) {
     await resetExpiredQrUsageWindows();
-    const currentQr = await prisma.merchantQR.findUnique({ where: { id: qr.id }, include: { config: true } });
+    const currentQr = await prisma.merchantQR.findUnique({
+      where: { id: qr.id },
+      include: { config: true },
+    });
     await assertQrAvailable(currentQr);
   }
 
-  const rate = await prisma.merchantRate.findUnique({
+  const rates = await prisma.merchantRate.findMany({
     where: { merchantId: opts.merchantId },
+    orderBy: { minimumAmount: "asc" },
   });
-  if (!rate) {
-    throw new AppError(
-      409,
-      "RATE_NOT_CONFIGURED",
-      "A merchant rate must be configured before payment links can be created. Ask an administrator to set your rate.",
-    );
-  }
+  assertRateCoverage(rates, opts.amount, qr.merchant.name);
 
   const link = await prisma.merchantPaymentSource.findFirst({
     where: {
@@ -111,8 +114,29 @@ async function createPaymentLink(opts) {
         where: { id: existing.id },
         data: { status: "EXPIRED" },
       });
-      throw new AppError(410, "LINK_EXPIRED", "This order link has expired");
+      existing.status = "EXPIRED";
     }
+    if (existing.status === "PAID")
+      throw new AppError(
+        409,
+        "ORDER_ALREADY_PAID",
+        "This order has already been paid",
+      );
+    if (existing.status !== "PENDING")
+      throw new AppError(
+        410,
+        "LINK_EXPIRED",
+        "This order link has expired or was cancelled. Use a new order ID.",
+      );
+    if (
+      Number(existing.amount).toFixed(2) !== opts.amount.toFixed(2) ||
+      existing.merchantQrId !== qr.id
+    )
+      throw new AppError(
+        409,
+        "ORDER_CONFLICT",
+        "This order ID already exists with a different amount or QR. Use a new order ID.",
+      );
     return existing;
   }
 
@@ -127,29 +151,63 @@ async function createPaymentLink(opts) {
   });
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
-  return prisma.paymentLink.create({
-    data: {
-      orderId: opts.orderId,
-      merchantId: opts.merchantId,
-      merchantQrId: qr.id,
-      paymentSourceId: ps.id,
-      amount: opts.amount,
-      currency: "INR",
-      deepLink,
-      expectedVpa: ps.vpa,
-      accountLast4: ps.bankAccount?.accountLast4 ?? null,
-      expiresAt,
-    },
-  });
+  try {
+    return await prisma.paymentLink.create({
+      data: {
+        orderId: opts.orderId,
+        merchantId: opts.merchantId,
+        merchantQrId: qr.id,
+        paymentSourceId: ps.id,
+        amount: opts.amount,
+        currency: "INR",
+        deepLink,
+        expectedVpa: ps.vpa,
+        accountLast4: ps.bankAccount?.accountLast4 ?? null,
+        expiresAt,
+      },
+    });
+  } catch (e) {
+    if (
+      e instanceof Prisma.PrismaClientKnownRequestError &&
+      e.code === "P2002"
+    ) {
+      const winner = await prisma.paymentLink.findUnique({
+        where: {
+          merchantId_orderId: {
+            merchantId: opts.merchantId,
+            orderId: opts.orderId,
+          },
+        },
+      });
+      if (winner) return winner;
+    }
+    throw e;
+  }
 }
 
-merchantPayRouter.get('/', authenticate, requireRole('MERCHANT'), ah(async (req, res) => {
-  const items = await prisma.paymentLink.findMany({
-    where: { merchantId: req.auth.merchantId }, orderBy: { createdAt: 'desc' }, take: 50,
-    select: { id: true, orderId: true, amount: true, status: true, expiresAt: true, paidAt: true, deepLink: true, merchantQr: { select: { name: true } } },
-  });
-  res.json({ items });
-}));
+merchantPayRouter.get(
+  "/",
+  authenticate,
+  requireRole("MERCHANT"),
+  ah(async (req, res) => {
+    const items = await prisma.paymentLink.findMany({
+      where: { merchantId: req.auth.merchantId },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      select: {
+        id: true,
+        orderId: true,
+        amount: true,
+        status: true,
+        expiresAt: true,
+        paidAt: true,
+        deepLink: true,
+        merchantQr: { select: { name: true } },
+      },
+    });
+    res.json({ items });
+  }),
+);
 
 merchantPayRouter.post(
   "/",
@@ -185,6 +243,7 @@ publicPayRouter.post(
   "/:qrIdentifier",
   payLimiter,
   apiKeyAuth,
+  apiKeyLimiter,
   ah(async (req, res) => {
     const { orderId, amount } = parse(createSchema, req.body);
     const created = await createPaymentLink({

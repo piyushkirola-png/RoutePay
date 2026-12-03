@@ -15,7 +15,6 @@ const htmlToText = (h) =>
     .replace(/[ \t]+/g, " ");
 
 function mailboxFor(source) {
-  // EMAIL channel → default IMAP_* credentials
   if (source.channel === "EMAIL") {
     if (!imapConfigured) return null;
     return {
@@ -26,7 +25,6 @@ function mailboxFor(source) {
       pass: env.IMAP_PASS,
     };
   }
-  // SMS channel → SMS_IMAP_* credentials (second mailbox)
   if (!env.SMS_IMAP_HOST || !env.SMS_IMAP_USER || !env.SMS_IMAP_PASS)
     return null;
   return {
@@ -123,7 +121,6 @@ async function pollSource(source) {
   }
 }
 
-// Polls every active NotificationSource (EMAIL and SMS channels).
 async function pollMailbox() {
   const sources = await prisma.notificationSource.findMany({
     where: { status: "ACTIVE" },
@@ -132,7 +129,6 @@ async function pollMailbox() {
 
   if (sources.length === 0) return;
 
-  // Run polls sequentially to keep logs readable; volume is low.
   for (const s of sources) {
     try {
       await pollSource({

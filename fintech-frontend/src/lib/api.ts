@@ -19,17 +19,20 @@ api.interceptors.request.use((c) => {
   return c;
 });
 
+const NO_REFRESH = ["/auth/login", "/auth/refresh", "/auth/logout"];
+
 let refreshing: Promise<string | null> | null = null;
 api.interceptors.response.use(
   (r) => r,
   async (err: AxiosError) => {
     const orig = err.config as
-      (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined;
+      | (InternalAxiosRequestConfig & { _retry?: boolean })
+      | undefined;
     if (
       err.response?.status === 401 &&
       orig &&
       !orig._retry &&
-      !orig.url?.includes("/auth/")
+      !NO_REFRESH.some((p) => orig.url?.includes(p))
     ) {
       orig._retry = true;
       refreshing ??= api

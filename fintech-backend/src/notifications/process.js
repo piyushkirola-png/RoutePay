@@ -6,28 +6,29 @@ const { env } = require("../config/env");
 const { audit } = require("../common/audit");
 const { applyRules, safeTest } = require("./rules");
 const { currentRoute } = require("../modules/routing");
-const { claimQrUsage } = require('../lib/qrUsage');
+const { claimQrUsage } = require("../lib/qrUsage");
+const { pickRateForAmount } = require("../lib/rates");
 
 const WEAK_WINDOW_MS = 5 * 60 * 1000;
 const LINK_MATCH_WINDOW_MS = 30 * 60 * 1000;
 
-function snapshotFee(rate, amount) {
-  if (!rate)
+function snapshotFee(rate, amount, status = "SUCCESS") {
+  if (!rate || status !== "SUCCESS")
     return {
       appliedRateType: null,
       appliedRateValue: null,
       fees: new Prisma.Decimal(0),
     };
-  const gross = Number(amount);
-  const baseFee =
-    rate.rateType === "PERCENTAGE"
-      ? (gross * Number(rate.rateValue)) / 100
-      : Number(rate.rateValue);
-  const fee = baseFee + (baseFee * Number(rate.taxRate ?? 0)) / 100;
+  const gross = new Prisma.Decimal(amount);
+  const value = new Prisma.Decimal(rate.rateValue);
+  const base =
+    rate.rateType === "PERCENTAGE" ? gross.mul(value).div(100) : value;
+  const tax = base.mul(new Prisma.Decimal(rate.taxRate ?? 0)).div(100);
+  const fee = base.plus(tax).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
   return {
     appliedRateType: rate.rateType,
-    appliedRateValue: new Prisma.Decimal(rate.rateValue),
-    fees: new Prisma.Decimal(fee.toFixed(2)),
+    appliedRateValue: value,
+    fees: fee,
   };
 }
 
@@ -110,7 +111,6 @@ async function tryClaimPaymentLink(
     return true;
   }
 
-  // Exactly one candidate → claim it.
   const link = candidates[0];
   const dedupKey = sha256(
     `${source.id}|${x.upiRef?.toUpperCase() ?? link.orderId}`,
@@ -118,10 +118,12 @@ async function tryClaimPaymentLink(
 
   try {
     const txn = await prisma.$transaction(async (tx) => {
-      const merchantRate = await tx.merchantRate.findUnique({
+      const merchantRates = await tx.merchantRate.findMany({
         where: { merchantId: link.merchantId },
+        orderBy: { minimumAmount: "asc" },
       });
-      const feeSnapshot = snapshotFee(merchantRate, amount);
+      const merchantRate = pickRateForAmount(merchantRates, amount);
+      const feeSnapshot = snapshotFee(merchantRate, amount, reportedStatus);
       const t = await tx.transaction.create({
         data: {
           publicId: publicId(),
@@ -334,7 +336,6 @@ async function processNotification(id) {
     },
   });
 
-  // Which receiving account/VPA was credited?
   let source = x.receivingVpa
     ? await prisma.paymentSource.findUnique({
         where: { vpa: x.receivingVpa.toLowerCase() },
@@ -446,7 +447,6 @@ async function processNotification(id) {
     }
   }
 
-  // Merchant attribution (unchanged)
   const links = await prisma.merchantPaymentSource.findMany({
     where: {
       paymentSourceId: source.id,
@@ -517,10 +517,12 @@ async function processNotification(id) {
   };
   try {
     const txn = await prisma.$transaction(async (tx) => {
-      const merchantRate = await tx.merchantRate.findUnique({
+      const merchantRates = await tx.merchantRate.findMany({
         where: { merchantId },
+        orderBy: { minimumAmount: "asc" },
       });
-      const feeSnapshot = snapshotFee(merchantRate, amount);
+      const merchantRate = pickRateForAmount(merchantRates, amount);
+      const feeSnapshot = snapshotFee(merchantRate, amount, reportedStatus);
       const t = await tx.transaction.create({
         data: {
           publicId: publicId(),

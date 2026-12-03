@@ -10,6 +10,7 @@ const {
   pageSchema,
   parse,
 } = require("../common/http");
+const { pickRateForAmount, computeFees } = require("../lib/rates");
 
 const filterSchema = pageSchema.extend({
   q: z.string().trim().max(100).optional(),
@@ -45,7 +46,11 @@ const merchantSelect = {
   appliedRateValue: true,
   merchantQr: { select: { id: true, name: true } },
   paymentLink: { select: { amount: true } },
-  merchant: { select: { rate: true } },
+  merchant: {
+    select: {
+      rates: { orderBy: { minimumAmount: "asc" } },
+    },
+  },
 };
 
 function buildWhere(f, merchantId) {
@@ -75,13 +80,8 @@ function withAmounts(t) {
   if (t.fees !== undefined && t.fees !== null) {
     fees = Number(t.fees);
   } else {
-    const rate = t.merchant?.rate;
-    const baseFee = rate
-      ? rate.rateType === "PERCENTAGE"
-        ? (gross * Number(rate.rateValue)) / 100
-        : Number(rate.rateValue)
-      : 0;
-    fees = baseFee + (baseFee * Number(rate?.taxRate ?? 0)) / 100;
+    const slab = pickRateForAmount(t.merchant?.rates, gross);
+    fees = slab ? computeFees(slab, gross).total : 0;
   }
   const merchant = t.merchant
     ? { id: t.merchant.id, name: t.merchant.name, code: t.merchant.code }
@@ -149,7 +149,13 @@ adminTransactionsRouter.get(
         take: f.pageSize,
         include: {
           merchant: {
-            select: { id: true, name: true, code: true, rate: true },
+            select: {
+              id: true,
+              name: true,
+              code: true,
+              // was: rate: true,
+              rates: { orderBy: { minimumAmount: "asc" } },
+            },
           },
           merchantQr: { select: { id: true, name: true } },
           paymentSource: { select: { id: true, vpa: true } },
@@ -172,7 +178,15 @@ adminTransactionsRouter.get(
     const t = await prisma.transaction.findUnique({
       where: { id: req.params.id },
       include: {
-        merchant: { select: { id: true, name: true, code: true, rate: true } },
+        merchant: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            // was: rate: true,
+            rates: { orderBy: { minimumAmount: "asc" } },
+          },
+        },
         merchantQr: { select: { name: true } },
         paymentSource: { select: { vpa: true } },
         paymentLink: { select: { amount: true } },

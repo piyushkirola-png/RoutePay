@@ -13,7 +13,7 @@ const {
   parse,
 } = require("../common/http");
 const { audit } = require("../common/audit");
-const { applyRules } = require("../notifications/rules");
+const { applyRules, compile } = require("../notifications/rules");
 
 const adminNotificationsRouter = Router();
 const STATUSES = [
@@ -103,7 +103,6 @@ adminNotificationsRouter.get(
         orderBy: { receivedAt: "desc" },
         skip: (q.page - 1) * q.pageSize,
         take: q.pageSize,
-        // rawPayload is intentionally never part of list responses
         select: {
           id: true,
           channel: true,
@@ -164,7 +163,6 @@ adminNotificationsRouter.post(
       select: { id: true, status: true },
     });
     if (!n) throw new AppError(404, "NOT_FOUND", "Notification not found");
-    // Notifications that already produced a transaction (or were ignored) are never re-run.
     if (!["PARSE_FAILED", "UNMATCHED", "NEEDS_REVIEW"].includes(n.status))
       throw new AppError(
         409,
@@ -198,7 +196,6 @@ adminSourcesRouter.get(
   }),
 );
 
-// ---- Parsers ----
 const adminParsersRouter = Router();
 const rulesSchema = z.object({
   creditPattern: z.string().min(1),
@@ -215,12 +212,12 @@ const regexOk = (rules) => {
   for (const [k, v] of Object.entries(rules)) {
     if (!v) continue;
     try {
-      new RegExp(v, "i");
+      compile(v);
     } catch {
       throw new AppError(
         400,
         "INVALID_REGEX",
-        `${k} is not a valid regular expression`,
+        `${k} is invalid, too long (max 500 chars), or uses unsupported features (lookahead, lookbehind, backreferences)`,
       );
     }
   }
@@ -313,7 +310,6 @@ adminParsersRouter.delete(
   }),
 );
 
-// Try rules against pasted text without saving anything.
 adminParsersRouter.post(
   "/test",
   ah(async (req, res) => {

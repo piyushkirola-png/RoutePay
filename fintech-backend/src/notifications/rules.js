@@ -1,6 +1,23 @@
+const RE2 = require("re2");
+
+const MAX_PATTERN_LENGTH = 500;
+const cache = new Map();
+
+function compile(pattern) {
+  if (typeof pattern !== "string" || pattern.length > MAX_PATTERN_LENGTH)
+    throw new Error("pattern too long");
+  let re = cache.get(pattern);
+  if (!re) {
+    re = new RE2(pattern, "i");
+    if (cache.size >= 500) cache.clear();
+    cache.set(pattern, re);
+  }
+  return re;
+}
+
 function safeTest(pattern, value) {
   try {
-    return new RegExp(pattern, "i").test(value);
+    return compile(pattern).test(value);
   } catch {
     return false;
   }
@@ -9,7 +26,7 @@ function safeTest(pattern, value) {
 function capture(pattern, text) {
   if (!pattern) return undefined;
   try {
-    return new RegExp(pattern, "i").exec(text)?.[1]?.trim() || undefined;
+    return compile(pattern).exec(text)?.[1]?.trim() || undefined;
   } catch {
     return undefined;
   }
@@ -43,4 +60,4 @@ function applyRules(rules, rawText, fallbackTime) {
   };
 }
 
-module.exports = { safeTest, applyRules };
+module.exports = { safeTest, applyRules, compile };

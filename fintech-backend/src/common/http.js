@@ -27,9 +27,16 @@ const emptyToUndef = (v) => (v === "" || v === null ? undefined : v);
 
 const dateRange = (from, to) => {
   const r = {};
-  if (from) r.gte = new Date(from);
+  if (from) {
+    const d = new Date(from);
+    if (Number.isNaN(d.getTime()))
+      throw new AppError(400, "VALIDATION_ERROR", "Invalid 'from' date");
+    r.gte = d;
+  }
   if (to) {
     const d = new Date(to);
+    if (Number.isNaN(d.getTime()))
+      throw new AppError(400, "VALIDATION_ERROR", "Invalid 'to' date");
     if (to.length <= 10) d.setUTCHours(23, 59, 59, 999);
     r.lte = d;
   }

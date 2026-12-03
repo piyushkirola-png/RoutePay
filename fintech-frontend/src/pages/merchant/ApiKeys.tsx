@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Plus } from "lucide-react";
+import { Copy, Plus, Trash2 } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -73,6 +73,11 @@ export default function ApiKeys() {
       }),
     onSuccess: refresh,
   });
+  const del = useMutation({
+    mutationFn: async (id: string) => (await api.delete(`/merchant/api-keys/${id}`)).data,
+    onSuccess: refresh,
+  });
+  const [deleting, setDeleting] = useState<string | null>(null);
 
   const disabled =
     (loadErr as any)?.response?.data?.error?.code === "FEATURE_DISABLED";
@@ -143,6 +148,13 @@ export default function ApiKeys() {
                       >
                         Regenerate
                       </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setDeleting(k.id)}
+                      >
+                        <Trash2 className="h-4 w-4" /> Delete
+                      </Button>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -198,6 +210,29 @@ export default function ApiKeys() {
           </div>
           <DialogFooter>
             <Button onClick={() => setSecret("")}>I have saved it</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete API key</DialogTitle>
+            <DialogDescription>
+              This permanently removes the API key. Any systems using it will stop
+              working immediately.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleting(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={del.isPending}
+              onClick={() => deleting && del.mutate(deleting)}
+            >
+              Delete
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

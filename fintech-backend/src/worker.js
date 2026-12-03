@@ -5,7 +5,8 @@ const { prisma } = require("./lib/prisma");
 const { emailPollQueue, redisConnection } = require("./lib/queue");
 const { processNotification } = require("./notifications/process");
 const { pollMailbox } = require("./notifications/emailPoller");
-const { resetExpiredQrUsageWindows } = require('./lib/qrUsage');
+const { resetExpiredQrUsageWindows } = require("./lib/qrUsage");
+const { sweepStuckNotifications } = require("./notifications/sweeper");
 
 async function main() {
   const connection = redisConnection();
@@ -18,12 +19,15 @@ async function main() {
       concurrency: 5,
     },
   );
+  const workers = [notif];
+  notif.on("error", (err) =>
+    logger.error({ err: err.message }, "notification worker error"),
+  );
   notif.on("failed", async (job, err) => {
     logger.error(
       { jobId: job?.id, err: err.message },
       "notification job failed",
     );
-    // After the last retry, surface it in Notification Monitoring instead of leaving it "processing".
     if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
       await prisma.paymentNotification
         .update({
@@ -40,12 +44,17 @@ async function main() {
   });
 
   if (imapConfigured) {
-    new Worker("email-poll", async () => pollMailbox(), {
+    const pollWorker = new Worker("email-poll", async () => pollMailbox(), {
       connection,
       concurrency: 1,
-    }).on("failed", (_j, err) =>
+    });
+    pollWorker.on("failed", (_j, err) =>
       logger.error({ err: err.message }, "mailbox poll failed"),
     );
+    pollWorker.on("error", (err) =>
+      logger.error({ err: err.message }, "mailbox poll worker error"),
+    );
+    workers.push(pollWorker);
     await emailPollQueue.upsertJobScheduler(
       "mailbox-poll",
       { every: env.EMAIL_POLL_SECONDS * 1000 },
@@ -59,7 +68,28 @@ async function main() {
   }
   logger.info("Worker started");
   await resetExpiredQrUsageWindows();
-  setInterval(() => resetExpiredQrUsageWindows().catch((err) => logger.error(err, 'QR usage-window reset failed')), 30_000).unref();
+  setInterval(
+    () =>
+      resetExpiredQrUsageWindows().catch((err) =>
+        logger.error(err, "QR usage-window reset failed"),
+      ),
+    30_000,
+  ).unref();
+
+  const sweep = () =>
+    sweepStuckNotifications().catch((err) =>
+      logger.error(err, "stuck notification sweep failed"),
+    );
+  await sweep();
+  setInterval(sweep, 60_000).unref();
+
+  const shutdown = async () => {
+    logger.info("Worker shutting down");
+    await Promise.allSettled(workers.map((w) => w.close()));
+    process.exit(0);
+  };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
 }
 
 main().catch((e) => {

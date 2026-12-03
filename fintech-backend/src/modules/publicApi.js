@@ -5,17 +5,20 @@ const { sha256 } = require("../lib/crypto");
 const { AppError } = require("../common/errors");
 const { ah } = require("../common/http");
 
-// Merchant API-key authentication for the optional read-only integration API.
 const publicLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: false,
+});
+
+const apiKeyLimiter = rateLimit({
   windowMs: 60_000,
   limit: 60,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => {
-    const h = req.headers.authorization;
-    if (h?.startsWith("Bearer ")) return h.slice(7, 23);
-    return `ip:${req.ip}`;
-  },
+  keyGenerator: (req) => req.auth?.userId ?? `ip:${req.ip}`,
   validate: false,
 });
 
@@ -53,4 +56,4 @@ const apiKeyAuth = ah(async (req, _res, next) => {
   next();
 });
 
-module.exports = { publicLimiter, apiKeyAuth };
+module.exports = { publicLimiter, apiKeyLimiter, apiKeyAuth };

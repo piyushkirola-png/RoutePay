@@ -5,7 +5,7 @@ import { ArrowLeft, Pencil } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ErrorBox, Field, PageHeader, StatusBadge } from "@/components/common";
+
+const noCloseClass = "[&>button[type='button']:last-child]:hidden";
 
 function EditDialog({ m, onClose }: { m: any; onClose: () => void }) {
   const qc = useQueryClient();
@@ -38,7 +40,7 @@ function EditDialog({ m, onClose }: { m: any; onClose: () => void }) {
   });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent className={noCloseClass}>
         <DialogHeader>
           <DialogTitle>Edit merchant</DialogTitle>
         </DialogHeader>
@@ -77,6 +79,27 @@ function EditDialog({ m, onClose }: { m: any; onClose: () => void }) {
   );
 }
 
+function StatCard({
+  label,
+  children,
+  className = "",
+}: {
+  label: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <Card className={className}>
+      <CardContent className="flex min-h-[7rem] flex-col justify-center gap-2 p-6">
+        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          {label}
+        </p>
+        <div className="text-base font-semibold leading-snug">{children}</div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function MerchantDetail() {
   const { id = "" } = useParams();
   const [editing, setEditing] = useState(false);
@@ -105,44 +128,34 @@ export default function MerchantDetail() {
           </Button>
         }
       />
-      <Card className="mb-6">
-        <CardContent className="grid gap-4 p-5 text-sm sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <p className="text-muted-foreground">Status</p>
-            <div className="mt-1">
-              <StatusBadge status={m.status} />
-            </div>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Login email</p>
-            <p className="font-medium">{m.user?.email}</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Last sign-in</p>
-            <p className="font-medium">{dt(m.user?.lastLoginAt)}</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Business email</p>
-            <p className="font-medium">{m.profile?.businessEmail ?? "-"}</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Contact number</p>
-            <p className="font-medium">{m.profile?.contactNumber ?? "-"}</p>
-          </div>
-          <div className="sm:col-span-2">
-            <p className="text-muted-foreground">Address</p>
-            <p className="font-medium">{m.profile?.address ?? "-"}</p>
-          </div>
-          <div className="sm:col-span-2 lg:col-span-4">
-            <p className="text-muted-foreground">Linked UPI IDs</p>
-            <p className="font-medium">
-              {links.length
-                ? links.map((l: any) => l.paymentSource.vpa).join(", ")
-                : "None yet. Link one under Payment sources."}
-            </p>
-          </div>
-        </CardContent>
-      </Card>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        {/* Row 1: Login email | Status | Last sign-in */}
+        <StatCard label="Login email">{m.user?.email ?? "-"}</StatCard>
+        <StatCard label="Status">
+          <StatusBadge status={m.status} />
+        </StatCard>
+        <StatCard label="Last sign-in">{dt(m.user?.lastLoginAt)}</StatCard>
+
+        {/* Row 2: Business email | Contact number | Linked UPI IDs */}
+        <StatCard label="Business email">
+          {m.profile?.businessEmail ?? "-"}
+        </StatCard>
+        <StatCard label="Contact number">
+          {m.profile?.contactNumber ?? "-"}
+        </StatCard>
+        <StatCard label="Linked UPI IDs">
+          {links.length
+            ? links.map((l: any) => l.paymentSource.vpa).join(", ")
+            : "None yet"}
+        </StatCard>
+
+        {/* Row 3: Address */}
+        <StatCard label="Address" className="sm:col-span-3">
+          {m.profile?.address ?? "-"}
+        </StatCard>
+      </div>
+
       {editing && <EditDialog m={m} onClose={() => setEditing(false)} />}
     </>
   );

@@ -6,8 +6,6 @@ const { audit } = require("../common/audit");
 const { resetExpiredQrUsageWindows } = require('../lib/qrUsage');
 
 const adminRoutingRouter = Router();
-
-// Mark any ACTIVE allocation that has run out of time or transactions as terminal.
 async function closeUnavailableAllocations(tx, merchantId, at = new Date()) {
   const active = await tx.qRAllocation.findMany({
     where: { merchantId, status: "ACTIVE" },
@@ -29,7 +27,6 @@ async function currentRoute(tx, merchantId, paymentSourceId, at = new Date()) {
   await resetExpiredQrUsageWindows(tx);
   await closeUnavailableAllocations(tx, merchantId, at);
 
-  // 1) Reuse the running ACTIVE allocation if it still has room/time.
   const active = await tx.qRAllocation.findFirst({
     where: {
       merchantId,
@@ -52,9 +49,6 @@ async function currentRoute(tx, merchantId, paymentSourceId, at = new Date()) {
     orderBy: [{ config: { routingPriority: "asc" } }, { createdAt: "asc" }],
   });
 
-  // Lifetime cap: if usageCount >= maxTransactions, QR is done forever.
-  // Duration window: if the QR has an EXHAUSTED/EXPIRED allocation whose
-  // allocatedAt is within durationSeconds of `at`, treat it as still cooling.
   const terminal = await tx.qRAllocation.findMany({
     where: { merchantId, status: { in: ["EXHAUSTED", "EXPIRED"] } },
     select: { merchantQrId: true, allocatedAt: true },

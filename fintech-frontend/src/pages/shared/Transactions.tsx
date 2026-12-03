@@ -135,7 +135,7 @@ export default function Transactions({
     maxAmount: maxAmount || undefined,
   };
 
-  const { data, isLoading, error, refetch } = useQuery({
+  const { data, isLoading, isRefetching, error, refetch } = useQuery({
     queryKey: [scope, "txns", params],
     queryFn: async () =>
       (await api.get(`/${scope}/transactions`, { params })).data,
@@ -181,12 +181,14 @@ export default function Transactions({
                 <Filter className="h-4 w-4" /> Filter
               </Button>
               <Button
-                size="icon"
                 variant="outline"
-                aria-label="Refresh transactions"
                 onClick={() => refetch()}
+                disabled={isRefetching}
               >
-                <RefreshCw className="h-4 w-4" />
+                <RefreshCw
+                  className={`h-4 w-4 ${isRefetching ? "animate-spin" : ""}`}
+                />
+                Refresh
               </Button>
             </>
           }
@@ -202,12 +204,14 @@ export default function Transactions({
             <Filter className="h-4 w-4" /> Filter
           </Button>
           <Button
-            size="icon"
             variant="outline"
-            aria-label="Refresh transactions"
             onClick={() => refetch()}
+            disabled={isRefetching}
           >
-            <RefreshCw className="h-4 w-4" />
+            <RefreshCw
+              className={`h-4 w-4 ${isRefetching ? "animate-spin" : ""}`}
+            />
+            Refresh
           </Button>
         </div>
         <Dialog open={filtersOpen} onOpenChange={setFiltersOpen}>
@@ -317,7 +321,12 @@ export default function Transactions({
               >
                 Clear all
               </Button>
-              <Button onClick={() => setFiltersOpen(false)}>
+              <Button
+                onClick={() => {
+                  setPage(1);
+                  setFiltersOpen(false);
+                }}
+              >
                 Apply filters
               </Button>
             </div>

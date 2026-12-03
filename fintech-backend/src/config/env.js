@@ -45,6 +45,9 @@ const schema = z.object({
   EMAIL_BACKFILL_DAYS: z.coerce.number().default(2),
   ALLOCATION_GRACE_SECONDS: z.coerce.number().default(600),
   FEATURE_API_KEYS: bool,
+  SMS_INGEST_SECRET: z
+    .string()
+    .min(24, "SMS_INGEST_SECRET must be at least 24 chars"),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -57,6 +60,10 @@ if (!parsed.success) {
 }
 
 const env = parsed.data;
+if (env.NODE_ENV === "production" && !env.COOKIE_SECURE)
+  console.warn(
+    "WARNING: COOKIE_SECURE is false in production. Set COOKIE_SECURE=true when serving over HTTPS.",
+  );
 const imapConfigured = Boolean(env.IMAP_HOST && env.IMAP_USER && env.IMAP_PASS);
 
 module.exports = { env, imapConfigured };

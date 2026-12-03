@@ -40,7 +40,11 @@ const {
   merchantRatesRouter,
 } = require("./modules/merchantRates");
 const { adminRoutingRouter } = require("./modules/routing");
-const { apiKeyAuth, publicLimiter } = require("./modules/publicApi");
+const {
+  apiKeyAuth,
+  apiKeyLimiter,
+  publicLimiter,
+} = require("./modules/publicApi");
 const { smsIngestRouter } = require("./modules/smsIngest");
 
 function createApp() {
@@ -81,6 +85,7 @@ function createApp() {
       "/public/transactions",
       publicLimiter,
       apiKeyAuth,
+      apiKeyLimiter,
       merchantTransactionsRouter,
     );
 
@@ -148,6 +153,14 @@ function createApp() {
         .status(400)
         .json({ error: { code: "INVALID_FILE", message: msg } });
     }
+    if (err.type === "entity.parse.failed")
+      return res.status(400).json({
+        error: { code: "INVALID_JSON", message: "Request body is not valid JSON" },
+      });
+    if (err.type === "entity.too.large")
+      return res.status(413).json({
+        error: { code: "PAYLOAD_TOO_LARGE", message: "Request body is too large" },
+      });
     logger.error(err, "Unexpected server error");
     return res
       .status(500)

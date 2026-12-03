@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,6 +35,8 @@ import {
   StatusBadge,
 } from "@/components/common";
 
+const noCloseClass = "[&>button[type='button']:last-child]:hidden";
+
 function useAct(invalidate: string[]) {
   const qc = useQueryClient();
   const [error, setError] = useState("");
@@ -46,19 +48,34 @@ function useAct(invalidate: string[]) {
   return { error, setError, done };
 }
 
-function BankDialog({ onClose }: { onClose: () => void }) {
+function BankDialog({
+  edit,
+  onClose,
+}: {
+  edit?: any;
+  onClose: () => void;
+}) {
   const { error, setError, done } = useAct(["banks"]);
-  const [f, setF] = useState({ label: "", bankName: "", accountLast4: "" });
+  const [f, setF] = useState({
+    label: edit?.label ?? "",
+    bankName: edit?.bankName ?? "",
+    accountLast4: edit?.accountLast4 ?? "",
+  });
   const m = useMutation({
-    mutationFn: () => api.post("/admin/bank-accounts", f),
+    mutationFn: () =>
+      edit
+        ? api.patch(`/admin/bank-accounts/${edit.id}`, f)
+        : api.post("/admin/bank-accounts", f),
     onSuccess: done(onClose),
     onError: (e) => setError(errMsg(e)),
   });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent className={noCloseClass}>
         <DialogHeader>
-          <DialogTitle>Add bank account</DialogTitle>
+          <DialogTitle>
+            {edit ? "Edit bank account" : "Add bank account"}
+          </DialogTitle>
         </DialogHeader>
         <div className="grid gap-3">
           <Field label="Label">
@@ -92,7 +109,7 @@ function BankDialog({ onClose }: { onClose: () => void }) {
             Cancel
           </Button>
           <Button disabled={m.isPending} onClick={() => m.mutate()}>
-            Add account
+            {edit ? "Save changes" : "Add account"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -102,23 +119,32 @@ function BankDialog({ onClose }: { onClose: () => void }) {
 
 function SourceDialog({
   banks,
+  edit,
   onClose,
 }: {
   banks: any[];
+  edit?: any;
   onClose: () => void;
 }) {
   const { error, setError, done } = useAct(["sources"]);
-  const [f, setF] = useState({ bankAccountId: "", vpa: "", displayName: "" });
+  const [f, setF] = useState({
+    bankAccountId: edit?.bankAccount?.id ?? "",
+    vpa: edit?.vpa ?? "",
+    displayName: edit?.displayName ?? "",
+  });
   const m = useMutation({
-    mutationFn: () => api.post("/admin/payment-sources", f),
+    mutationFn: () =>
+      edit
+        ? api.patch(`/admin/payment-sources/${edit.id}`, f)
+        : api.post("/admin/payment-sources", f),
     onSuccess: done(onClose),
     onError: (e) => setError(errMsg(e)),
   });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent className={noCloseClass}>
         <DialogHeader>
-          <DialogTitle>Add UPI ID</DialogTitle>
+          <DialogTitle>{edit ? "Edit UPI ID" : "Add UPI ID"}</DialogTitle>
         </DialogHeader>
         <div className="grid gap-3">
           <Field label="Bank account">
@@ -154,7 +180,7 @@ function SourceDialog({
             Cancel
           </Button>
           <Button disabled={m.isPending} onClick={() => m.mutate()}>
-            Add UPI ID
+            {edit ? "Save changes" : "Add UPI ID"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -179,7 +205,7 @@ function LinkDialog({ source, onClose }: { source: any; onClose: () => void }) {
   });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent className={noCloseClass}>
         <DialogHeader>
           <DialogTitle>Link merchant to {source.vpa}</DialogTitle>
         </DialogHeader>
@@ -219,6 +245,8 @@ function LinkDialog({ source, onClose }: { source: any; onClose: () => void }) {
 export default function PaymentSources() {
   const qc = useQueryClient();
   const [dlg, setDlg] = useState<"bank" | "source" | null>(null);
+  const [editingBank, setEditingBank] = useState<any>(null);
+  const [editingSource, setEditingSource] = useState<any>(null);
   const [linking, setLinking] = useState<any>(null);
   const banks = useQuery({
     queryKey: ["admin", "banks"],
@@ -260,6 +288,7 @@ export default function PaymentSources() {
                 <TableHead>Account</TableHead>
                 <TableHead>UPI IDs</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -272,11 +301,21 @@ export default function PaymentSources() {
                   <TableCell>
                     <StatusBadge status={b.status} />
                   </TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Edit bank account"
+                      onClick={() => setEditingBank(b)}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                  </TableCell>
                 </TableRow>
               ))}
               {!banks.data?.length && (
                 <EmptyRow
-                  cols={5}
+                  cols={6}
                   loading={banks.isLoading}
                   text="No bank accounts yet"
                 />
@@ -347,13 +386,23 @@ export default function PaymentSources() {
                     <StatusBadge status={s.status} />
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setLinking(s)}
-                    >
-                      Link merchant
-                    </Button>
+                    <div className="flex justify-end gap-1">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label="Edit UPI ID"
+                        onClick={() => setEditingSource(s)}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setLinking(s)}
+                      >
+                        Link merchant
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
@@ -371,6 +420,16 @@ export default function PaymentSources() {
       {dlg === "bank" && <BankDialog onClose={() => setDlg(null)} />}
       {dlg === "source" && (
         <SourceDialog banks={banks.data ?? []} onClose={() => setDlg(null)} />
+      )}
+      {editingBank && (
+        <BankDialog edit={editingBank} onClose={() => setEditingBank(null)} />
+      )}
+      {editingSource && (
+        <SourceDialog
+          banks={banks.data ?? []}
+          edit={editingSource}
+          onClose={() => setEditingSource(null)}
+        />
       )}
       {linking && (
         <LinkDialog source={linking} onClose={() => setLinking(null)} />

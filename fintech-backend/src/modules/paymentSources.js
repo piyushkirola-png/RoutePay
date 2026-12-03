@@ -125,7 +125,6 @@ adminPaymentSourcesRouter.post(
 adminPaymentSourcesRouter.delete(
   "/merchant-links/:id",
   ah(async (req, res) => {
-    // Links are ended, never deleted, so history stays explainable.
     const row = await prisma.merchantPaymentSource.update({
       where: { id: req.params.id },
       data: { validTo: new Date() },

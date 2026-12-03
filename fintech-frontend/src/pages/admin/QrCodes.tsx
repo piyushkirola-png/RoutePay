@@ -56,6 +56,9 @@ const schema = z.object({
   paymentSourceId: z.string(),
 });
 
+// Hides the auto-rendered close (X) button inside DialogContent.
+const noCloseClass = "[&>button[type='button']:last-child]:hidden";
+
 function useOptions(enabled: boolean) {
   const merchants = useQuery({
     queryKey: ["admin", "merchant-options"],
@@ -103,7 +106,7 @@ function UploadDialog({
   });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent className={noCloseClass}>
         <DialogHeader>
           <DialogTitle>Upload QR code</DialogTitle>
           <DialogDescription>
@@ -122,25 +125,32 @@ function UploadDialog({
             upload.mutate(fd);
           })}
         >
-          {!merchantId && (
-            <Field label="Merchant" error={e.merchantId?.message}>
-              <Select {...register("merchantId")}>
-                <option value="">Choose a merchant</option>
-                {merchants.map((m: any) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} ({m.code})
-                  </option>
-                ))}
-              </Select>
+          {/* Row 1: Merchant | Unique QR name (50:50) */}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {!merchantId ? (
+              <Field label="Merchant" error={e.merchantId?.message}>
+                <Select {...register("merchantId")}>
+                  <option value="">Choose a merchant</option>
+                  {merchants.map((m: any) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.code})
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            ) : (
+              <div /> /* keeps the 50:50 grid alignment */
+            )}
+            <Field
+              label="Unique QR name"
+              error={e.name?.message}
+              hint="For example QR_MER_001"
+            >
+              <Input {...register("name")} />
             </Field>
-          )}
-          <Field
-            label="Unique QR name"
-            error={e.name?.message}
-            hint="For example QR_MER_001"
-          >
-            <Input {...register("name")} />
-          </Field>
+          </div>
+
+          {/* Row 2: Duration | Max transactions (50:50) */}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field
               label="Duration (seconds)"
@@ -155,26 +165,32 @@ function UploadDialog({
               <Input inputMode="numeric" {...register("maxTransactions")} />
             </Field>
           </div>
-          <Field
-            label="Routing priority"
-            error={e.routingPriority?.message}
-            hint="Lower number is used first"
-          >
-            <Input inputMode="numeric" {...register("routingPriority")} />
-          </Field>
-          <Field
-            label="UPI ID on this QR (optional)"
-            hint="Needed to attribute payments to this exact QR"
-          >
-            <Select {...register("paymentSourceId")}>
-              <option value="">Not set</option>
-              {sources.map((s: any) => (
-                <option key={s.id} value={s.id}>
-                  {s.vpa}
-                </option>
-              ))}
-            </Select>
-          </Field>
+
+          {/* Row 3: Routing priority | UPI ID (30:70) */}
+          <div className="grid gap-3 sm:grid-cols-[3fr_7fr]">
+            <Field
+              label="Routing priority"
+              error={e.routingPriority?.message}
+              hint="Lower number is used first"
+            >
+              <Input inputMode="numeric" {...register("routingPriority")} />
+            </Field>
+            <Field
+              label="UPI ID on this QR"
+              hint="Needed to attribute payments to this exact QR"
+            >
+              <Select {...register("paymentSourceId")}>
+                <option value="">Not set</option>
+                {sources.map((s: any) => (
+                  <option key={s.id} value={s.id}>
+                    {s.vpa}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+
+          {/* Row 4: QR image (full width) */}
           <Field label="QR image" hint="PNG, JPG or WebP, up to 2 MB">
             <Input
               type="file"
@@ -182,6 +198,7 @@ function UploadDialog({
               onChange={(ev) => setFile(ev.target.files?.[0] ?? null)}
             />
           </Field>
+
           {error && <ErrorBox message={error} />}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
@@ -189,7 +206,7 @@ function UploadDialog({
             </Button>
             <Button type="submit" disabled={upload.isPending}>
               <Upload className="h-4 w-4" />{" "}
-              {upload.isPending ? "Uploading…" : "Upload QR"}
+              {upload.isPending ? "Uploading…" : "Upload"}
             </Button>
           </DialogFooter>
         </form>
@@ -239,7 +256,7 @@ function EditDialog({ qr, onClose }: { qr: any; onClose: () => void }) {
   });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent className={noCloseClass}>
         <DialogHeader>
           <DialogTitle>Edit {qr.name}</DialogTitle>
           <DialogDescription>
@@ -318,7 +335,6 @@ function EditDialog({ qr, onClose }: { qr: any; onClose: () => void }) {
 }
 
 function ImageDialog({ qr, onClose }: { qr: any; onClose: () => void }) {
-  // The image endpoint needs the auth header, so it is fetched as a blob instead of used as an <img src>.
   const { data } = useQuery({
     queryKey: ["admin", "qr-image", qr.id],
     queryFn: async () =>
@@ -330,7 +346,7 @@ function ImageDialog({ qr, onClose }: { qr: any; onClose: () => void }) {
   });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-sm">
+      <DialogContent className={`max-w-sm ${noCloseClass}`}>
         <DialogHeader>
           <DialogTitle>{qr.name}</DialogTitle>
         </DialogHeader>
@@ -350,6 +366,48 @@ function ImageDialog({ qr, onClose }: { qr: any; onClose: () => void }) {
   );
 }
 
+function DeleteDialog({
+  qr,
+  pending,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  qr: any;
+  pending: boolean;
+  error?: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Dialog open onOpenChange={(o) => !o && onCancel()}>
+      <DialogContent className={`max-w-md ${noCloseClass}`}>
+        <DialogHeader>
+          <DialogTitle>Delete this "{qr.name}"?</DialogTitle>
+          <DialogDescription>
+            This action cannot be undone. The QR code will be removed from the
+            merchant's inventory.
+          </DialogDescription>
+        </DialogHeader>
+        {error && <ErrorBox message={error} />}
+        <DialogFooter>
+          <Button variant="outline" onClick={onCancel} disabled={pending}>
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={onConfirm}
+            disabled={pending}
+          >
+            <Trash2 className="h-4 w-4" />{" "}
+            {pending ? "Deleting…" : "Delete"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function QrCodes({ merchantId }: { merchantId?: string }) {
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
@@ -359,10 +417,12 @@ export default function QrCodes({ merchantId }: { merchantId?: string }) {
   const [uploading, setUploading] = useState(false);
   const [editing, setEditing] = useState<any>(null);
   const [viewing, setViewing] = useState<any>(null);
+  const [deleting, setDeleting] = useState<any>(null);
+  const [deleteError, setDeleteError] = useState("");
   const [showFilters, setShowFilters] = useState(false);
   const { merchants } = useOptions(!merchantId);
   const mid = merchantId ?? filter;
-  const { data, isLoading, error, refetch } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["admin", "qrs", mid, statusFilter, search, page],
     queryFn: async () =>
       (
@@ -379,8 +439,22 @@ export default function QrCodes({ merchantId }: { merchantId?: string }) {
   });
   const remove = useMutation({
     mutationFn: (id: string) => api.delete(`/admin/qrs/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "qrs"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["admin", "qrs"] });
+      setDeleting(null);
+      setDeleteError("");
+    },
+    onError: (e) => setDeleteError(errMsg(e)),
   });
+
+  const hasFilters = Boolean(filter || statusFilter || search);
+
+  const clearAll = () => {
+    setFilter("");
+    setStatusFilter("");
+    setSearch("");
+    setPage(1);
+  };
 
   const table = (
     <Card className={merchantId ? "border-0 shadow-none" : "overflow-hidden"}>
@@ -394,12 +468,15 @@ export default function QrCodes({ merchantId }: { merchantId?: string }) {
             <Filter className="h-4 w-4" /> Filter
           </Button>
           <Button
-            size="icon"
+            size="sm"
             variant="outline"
-            aria-label="Refresh QR codes"
             onClick={() => refetch()}
+            disabled={isFetching}
           >
-            <RefreshCw className="h-4 w-4" />
+            <RefreshCw
+              className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`}
+            />{" "}
+            {isFetching ? "Refreshing…" : "Refresh"}
           </Button>
           <Button size="sm" onClick={() => setUploading(true)}>
             <Plus className="h-4 w-4" /> Upload QR
@@ -407,7 +484,7 @@ export default function QrCodes({ merchantId }: { merchantId?: string }) {
         </div>
       )}
       <Dialog open={showFilters} onOpenChange={setShowFilters}>
-        <DialogContent className="max-w-xl">
+        <DialogContent className={`max-w-xl ${noCloseClass}`}>
           <DialogHeader>
             <DialogTitle>Filter QR codes</DialogTitle>
           </DialogHeader>
@@ -454,6 +531,13 @@ export default function QrCodes({ merchantId }: { merchantId?: string }) {
             />
           </div>
           <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={clearAll}
+              disabled={!hasFilters}
+            >
+              Clear all
+            </Button>
             <Button onClick={() => setShowFilters(false)}>Apply filters</Button>
           </DialogFooter>
         </DialogContent>
@@ -519,10 +603,9 @@ export default function QrCodes({ merchantId }: { merchantId?: string }) {
                       size="icon"
                       variant="ghost"
                       aria-label="Delete QR"
-                      disabled={remove.isPending}
                       onClick={() => {
-                        if (confirm(`Delete QR ${q.name}?`))
-                          remove.mutate(q.id);
+                        setDeleteError("");
+                        setDeleting(q);
                       }}
                     >
                       <Trash2 className="h-4 w-4" />
@@ -563,14 +646,21 @@ export default function QrCodes({ merchantId }: { merchantId?: string }) {
                 onClick={() => setShowFilters(!showFilters)}
               >
                 <Filter className="h-4 w-4" /> Filter
+                {hasFilters && (
+                  <span className="ml-1 rounded-full bg-primary px-1.5 text-xs text-primary-foreground">
+                    {[filter, statusFilter, search].filter(Boolean).length}
+                  </span>
+                )}
               </Button>
               <Button
-                size="icon"
                 variant="outline"
-                aria-label="Refresh QR codes"
                 onClick={() => refetch()}
+                disabled={isFetching}
               >
-                <RefreshCw className="h-4 w-4" />
+                <RefreshCw
+                  className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`}
+                />{" "}
+                {isFetching ? "Refreshing…" : "Refresh"}
               </Button>
               <Button onClick={() => setUploading(true)}>
                 <Plus className="h-4 w-4" /> Upload QR
@@ -588,6 +678,18 @@ export default function QrCodes({ merchantId }: { merchantId?: string }) {
       )}
       {editing && <EditDialog qr={editing} onClose={() => setEditing(null)} />}
       {viewing && <ImageDialog qr={viewing} onClose={() => setViewing(null)} />}
+      {deleting && (
+        <DeleteDialog
+          qr={deleting}
+          pending={remove.isPending}
+          error={deleteError}
+          onCancel={() => {
+            setDeleting(null);
+            setDeleteError("");
+          }}
+          onConfirm={() => remove.mutate(deleting.id)}
+        />
+      )}
     </>
   );
 }

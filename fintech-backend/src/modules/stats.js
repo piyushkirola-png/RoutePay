@@ -49,15 +49,50 @@ async function totals(merchantId, paidAt) {
   };
 }
 
+function pickRate(rates, amount) {
+  if (!Array.isArray(rates) || rates.length === 0) return null;
+  const a = Number(amount);
+  const applicable = rates
+    .filter(
+      (r) =>
+        a >= Number(r.minimumAmount) &&
+        (r.maximumAmount === null || a <= Number(r.maximumAmount)),
+    )
+    .sort((x, y) => new Date(y.activeFrom) - new Date(x.activeFrom));
+  return applicable[0] ?? null;
+}
+
 function feeForRow(row) {
-  if (row.fees !== null && row.fees !== undefined) return Number(row.fees);
-  const rate = row.merchant?.rate;
+  if (row.fees !== null && row.fees !== undefined) {
+    const f = Number(row.fees);
+    if (f > 0) return f;
+  }
+
+  if (row.appliedRateType && row.appliedRateValue != null) {
+    const baseFee =
+      row.appliedRateType === "PERCENTAGE"
+        ? (Number(row.amount) * Number(row.appliedRateValue)) / 100
+        : Number(row.appliedRateValue);
+    return baseFee;
+  }
+
+  const rate = pickRate(row.merchant?.rates, row.amount);
   if (!rate) return 0;
-  const baseFee = rate.rateType === "PERCENTAGE"
-    ? (Number(row.amount) * Number(rate.rateValue)) / 100
-    : Number(rate.rateValue);
+  const baseFee =
+    rate.rateType === "PERCENTAGE"
+      ? (Number(row.amount) * Number(rate.rateValue)) / 100
+      : Number(rate.rateValue);
   return baseFee + (baseFee * Number(rate.taxRate ?? 0)) / 100;
 }
+
+const RATE_SELECT = {
+  rateType: true,
+  rateValue: true,
+  minimumAmount: true,
+  maximumAmount: true,
+  taxRate: true,
+  activeFrom: true,
+};
 
 const last30 = () => ({
   from: new Date(Date.now() - 29 * 864e5),
@@ -69,26 +104,63 @@ merchantDashboardRouter.get(
   "/",
   ah(async (req, res) => {
     const merchantId = merchantIdOf(req);
+    const now = new Date();
+    const todayFrom = new Date(now);
+    todayFrom.setHours(0, 0, 0, 0);
     const r = last30();
-    const [t, recent, series] = await Promise.all([
-      totals(merchantId),
-      prisma.transaction.findMany({
-        where: { merchantId },
-        orderBy: { paidAt: "desc" },
-        take: 8,
-        select: {
-          id: true,
-          publicId: true,
-          amount: true,
-          status: true,
-          payerName: true,
-          payerVpa: true,
-          paidAt: true,
-        },
-      }),
-      daily(r.from, r.to, merchantId),
-    ]);
-    res.json({ totals: t, recent, daily: series });
+    const [t, collectedAgg, todayAgg, recent, series, activity] =
+      await Promise.all([
+        totals(merchantId),
+        prisma.transaction.aggregate({
+          where: { merchantId, status: "SUCCESS" },
+          _sum: { amount: true, fees: true },
+        }),
+        prisma.transaction.aggregate({
+          where: {
+            merchantId,
+            status: "SUCCESS",
+            paidAt: { gte: todayFrom, lte: now },
+          },
+          _sum: { amount: true },
+        }),
+        prisma.transaction.findMany({
+          where: { merchantId },
+          orderBy: { paidAt: "desc" },
+          take: 10,
+          select: {
+            id: true,
+            publicId: true,
+            amount: true,
+            status: true,
+            payerName: true,
+            payerVpa: true,
+            upiRef: true,
+            paidAt: true,
+            fees: true,
+            merchantQr: { select: { name: true } },
+          },
+        }),
+        daily(r.from, r.to, merchantId),
+        twoHourActivity(todayFrom, now, merchantId),
+      ]);
+    const collected = Number(collectedAgg._sum.amount ?? 0);
+    const netCharges = Number(collectedAgg._sum.fees ?? 0);
+    res.json({
+      totals: {
+        ...t,
+        currentBalance: collected.toFixed(2),
+        allTimeCollected: collected.toString(),
+        todayCollected: (todayAgg._sum.amount ?? 0).toString(),
+        averageCollected: t.success
+          ? (collected / t.success).toFixed(2)
+          : "0.00",
+        netCharges: netCharges.toFixed(2),
+        successRate: t.total ? ((t.success / t.total) * 100).toFixed(1) : "0.0",
+      },
+      recent,
+      daily: series,
+      activity,
+    });
   }),
 );
 
@@ -99,10 +171,11 @@ const todayRange = () => {
   return { from, to: new Date() };
 };
 
-async function twoHourActivity(from, to) {
+async function twoHourActivity(from, to, merchantId) {
   const rows = await prisma.$queryRaw(Prisma.sql`
     SELECT date_trunc('hour', "paidAt") - ((extract(hour FROM "paidAt")::int % 2) * interval '1 hour') AS bucket, COUNT(*) AS count
     FROM "Transaction" WHERE "paidAt" >= ${from} AND "paidAt" <= ${to}
+    ${merchantId ? Prisma.sql`AND "merchantId" = ${merchantId}` : Prisma.empty}
     GROUP BY 1 ORDER BY 1`);
   return rows.map((r) => ({
     time: r.bucket.toISOString(),
@@ -136,7 +209,13 @@ adminDashboardRouter.get(
         select: {
           amount: true,
           fees: true,
-          merchant: { select: { rate: true } },
+          appliedRateType: true,
+          appliedRateValue: true,
+          merchant: {
+            select: {
+              rates: { select: RATE_SELECT },
+            },
+          },
         },
       }),
     ]);
@@ -230,7 +309,12 @@ function reportRouter(scope) {
         orderBy: { paidAt: "desc" },
         take: 50000,
         include: {
-          merchant: { select: { name: true, rate: true } },
+          merchant: {
+            select: {
+              name: true,
+              rates: { select: RATE_SELECT },
+            },
+          },
           merchantQr: { select: { name: true } },
         },
       });

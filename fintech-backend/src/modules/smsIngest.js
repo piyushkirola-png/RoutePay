@@ -1,14 +1,21 @@
-const { Router } = require("express");
-const { z } = require("zod");
-const { prisma } = require("../lib/prisma");
-const { sha256 } = require("../lib/crypto");
-const { ingestRaw } = require("../notifications/ingest");
-const { AppError } = require("../common/errors");
 const { ah, parse } = require("../common/http");
-const { publicLimiter } = require("./publicApi");
+const crypto = require("crypto");
+const { env } = require("../config/env");
 const express = require("express");
-const smsIngestRouter = Router();
+const { z } = require("zod");
 
+const smsIngestRouter = express.Router();
+
+function ingestAuth(req, _res, next) {
+  const given = String(req.headers["x-ingest-secret"] ?? "");
+  const a = crypto.createHash("sha256").update(given).digest();
+  const b = crypto.createHash("sha256").update(env.SMS_INGEST_SECRET).digest();
+  if (!crypto.timingSafeEqual(a, b))
+    throw new AppError(401, "INVALID_INGEST_SECRET", "Invalid ingest secret");
+  next();
+}
+
+smsIngestRouter.use(ingestAuth);
 smsIngestRouter.use(express.json({ limit: "100kb" }));
 smsIngestRouter.use(express.urlencoded({ extended: true, limit: "100kb" }));
 
@@ -57,7 +64,6 @@ async function resolveSource(sourceId) {
 
 smsIngestRouter.post(
   "/sms",
-  publicLimiter,
   ah(async (req, res) => {
     const b = parse(ingestBody, req.body);
     const body = (b.body ?? b.text ?? "").trim();

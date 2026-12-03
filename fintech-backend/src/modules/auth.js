@@ -13,6 +13,10 @@ const { audit } = require("../common/audit");
 
 const authRouter = Router();
 const COOKIE = "rt";
+const DUMMY_HASH = argon2.hash("not-a-real-password", {
+  type: argon2.argon2id,
+});
+const REUSE_GRACE_MS = 15_000;
 const cookieOpts = {
   httpOnly: true,
   secure: env.COOKIE_SECURE,
@@ -23,6 +27,7 @@ const cookieOpts = {
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
+  skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -38,6 +43,7 @@ async function issue(res, user) {
     {
       subject: user.id,
       expiresIn: env.ACCESS_TOKEN_TTL,
+      algorithm: "HS256",
     },
   );
   const raw = randomToken(48);
@@ -83,7 +89,9 @@ authRouter.post(
     const user = await prisma.user.findUnique({
       where: { email: email.toLowerCase() },
     });
-    const ok = user ? await argon2.verify(user.passwordHash, password) : false;
+    const hash = user ? user.passwordHash : await DUMMY_HASH;
+    const valid = await argon2.verify(hash, password);
+    const ok = Boolean(user) && valid;
     if (!user || !ok)
       throw new AppError(
         401,
@@ -109,22 +117,27 @@ authRouter.post(
       include: { user: true },
     });
     if (!s) throw new AppError(401, "NO_SESSION", "Not signed in");
-    if (s.revokedAt) {
-      // A rotated token was reused: assume theft and end every session for this user.
-      await prisma.session.updateMany({
-        where: { userId: s.userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-      res.clearCookie(COOKIE, cookieOpts);
-      throw new AppError(401, "SESSION_REVOKED", "Please sign in again");
-    }
     if (s.expiresAt < new Date())
       throw new AppError(401, "SESSION_EXPIRED", "Please sign in again");
+    if (s.revokedAt) {
+      const recentlyRotated =
+        s.rotatedAt && Date.now() - s.rotatedAt.getTime() < REUSE_GRACE_MS;
+      if (!recentlyRotated) {
+        await prisma.session.updateMany({
+          where: { userId: s.userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        res.clearCookie(COOKIE, cookieOpts);
+        throw new AppError(401, "SESSION_REVOKED", "Please sign in again");
+      }
+    } else {
+      const now = new Date();
+      await prisma.session.updateMany({
+        where: { id: s.id, revokedAt: null },
+        data: { revokedAt: now, rotatedAt: now },
+      });
+    }
     await assertUsable(s.user);
-    await prisma.session.update({
-      where: { id: s.id },
-      data: { revokedAt: new Date() },
-    });
     res.json(await issue(res, s.user));
   }),
 );

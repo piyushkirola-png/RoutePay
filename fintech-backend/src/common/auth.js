@@ -7,7 +7,9 @@ function authenticate(req, _res, next) {
   if (!h?.startsWith("Bearer "))
     throw new AppError(401, "UNAUTHENTICATED", "Please sign in");
   try {
-    const p = jwt.verify(h.slice(7), env.JWT_ACCESS_SECRET);
+    const p = jwt.verify(h.slice(7), env.JWT_ACCESS_SECRET, {
+      algorithms: ["HS256"],
+    });
     req.auth = {
       userId: p.sub,
       role: p.role,

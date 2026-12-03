@@ -54,13 +54,12 @@ export default function PaymentLinks() {
     [qrData],
   );
 
-  // NEW: know up front whether a rate exists, so we can disable the form.
   const { data: rateData, isLoading: rateLoading } = useQuery({
     queryKey: ["merchant", "rate"],
     queryFn: async () => (await api.get("/merchant/rate/me")).data,
     retry: false,
   });
-  const hasRate = Boolean(rateData?.rate);
+  const hasRate = (rateData?.items?.length ?? 0) > 0;
   const rateKnown = !rateLoading;
 
   const create = useMutation({
@@ -78,17 +77,10 @@ export default function PaymentLinks() {
       setPolling(true);
     },
     onError: (e) => {
-      const code = (e as any)?.response?.data?.error?.code;
-      if (code === "RATE_NOT_CONFIGURED") {
-        setRateMissing(true);
-        setError("");
-      } else {
-        setError(errMsg(e));
-      }
+      setError(errMsg(e));
     },
   });
 
-  // Poll the status every 5s while on the page
   const { data: statusData } = useRQ({
     queryKey: ["payment-link-status", qrIdentifier, result?.orderId],
     queryFn: () => getPaymentLinkStatus(qrIdentifier, result!.orderId),
@@ -228,7 +220,7 @@ export default function PaymentLinks() {
       <Card className="mt-6">
         <CardHeader><CardTitle>Your links</CardTitle><CardDescription>{result ? 'Share or monitor the payment request below.' : 'Generate a link to view its details here.'}</CardDescription></CardHeader>
         <CardContent className="space-y-4">
-          {!result ? <p className="py-8 text-center text-sm text-muted-foreground">No payment link has been generated yet.</p> : <><div><Label>Deep link</Label><div className="mt-1 flex items-center gap-2 rounded-md bg-muted p-3"><code className="min-w-0 flex-1 break-all text-xs">{result.deepLink}</code><Button size="icon" variant="ghost" aria-label="Copy link" onClick={() => copy(result.deepLink)}><Copy className="h-4 w-4" /></Button></div></div><div><Label>Customer page</Label><p className="text-xs text-muted-foreground">Share this URL with the customer instead of the raw deep link:</p><div className="mt-1 flex items-center gap-2 rounded-md bg-muted p-3"><code className="min-w-0 flex-1 break-all text-xs">{window.location.origin}/pay/{qrIdentifier}?orderId={encodeURIComponent(result.orderId)}</code><Button size="icon" variant="ghost" aria-label="Copy customer URL" onClick={() => copy(`${window.location.origin}/pay/${qrIdentifier}?orderId=${encodeURIComponent(result.orderId)}`)}><Copy className="h-4 w-4" /></Button></div></div><div className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3"><div><p className="text-xs text-muted-foreground">Payment status</p><p className="mt-1 text-sm font-medium">{statusData ? <StatusBadge status={statusData.status} /> : 'Checking…'}</p>{statusData?.transaction?.upiRef && <p className="mt-1 font-mono text-xs text-muted-foreground">UPI ref: {statusData.transaction.upiRef}</p>}{statusData?.paidAt && <p className="text-xs text-muted-foreground">Paid at: {dt(statusData.paidAt)}</p>}</div><Button size="sm" variant="outline" onClick={() => setPolling((p) => !p)}><RefreshCw className={["h-4 w-4", polling ? "animate-spin" : ""].join(" ")} />{polling ? 'Stop polling' : 'Resume polling'}</Button></div><p className="text-xs text-muted-foreground">Link expires at {dt(result.expiresAt)}.</p></>}
+          {!result ? <p className="py-8 text-center text-sm text-muted-foreground">No payment link has been generated yet.</p> : <><div><Label>Deep link</Label><div className="mt-1 flex items-center gap-2 rounded-md bg-muted p-3"><code className="min-w-0 flex-1 break-all text-xs">{result.deepLink}</code><Button size="icon" variant="ghost" aria-label="Copy link" onClick={() => copy(result.deepLink)}><Copy className="h-4 w-4" /></Button></div></div><div className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3"><div><p className="text-xs text-muted-foreground">Payment status</p><p className="mt-1 text-sm font-medium">{statusData ? <StatusBadge status={statusData.status} /> : 'Checking…'}</p>{statusData?.transaction?.upiRef && <p className="mt-1 font-mono text-xs text-muted-foreground">UPI ref: {statusData.transaction.upiRef}</p>}{statusData?.paidAt && <p className="text-xs text-muted-foreground">Paid at: {dt(statusData.paidAt)}</p>}</div><Button size="sm" variant="outline" onClick={() => setPolling((p) => !p)}><RefreshCw className={["h-4 w-4", polling ? "animate-spin" : ""].join(" ")} />{polling ? 'Stop polling' : 'Resume polling'}</Button></div><p className="text-xs text-muted-foreground">Link expires at {dt(result.expiresAt)}.</p></>}
         </CardContent>
       </Card>
     </>

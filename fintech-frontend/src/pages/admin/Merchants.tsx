@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Plus, RefreshCw } from "lucide-react";
+import { Plus, RefreshCw, Power } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { Card } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -33,6 +34,8 @@ import {
   Pager,
   StatusBadge,
 } from "@/components/common";
+
+const noCloseClass = "[&>button[type='button']:last-child]:hidden";
 
 const schema = z.object({
   name: z.string().min(2, "Enter the business name"),
@@ -66,7 +69,7 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
   const e = formState.errors;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent className={noCloseClass}>
         <DialogHeader>
           <DialogTitle>Create merchant</DialogTitle>
         </DialogHeader>
@@ -93,7 +96,7 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
             <Field label="Login email" error={e.email?.message}>
               <Input type="email" autoComplete="off" {...register("email")} />
             </Field>
-            <Field label="Temporary password" error={e.password?.message}>
+            <Field label="Password" error={e.password?.message}>
               <Input
                 type="password"
                 autoComplete="new-password"
@@ -122,11 +125,65 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+function ToggleStatusDialog({
+  merchant,
+  pending,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  merchant: any;
+  pending: boolean;
+  error?: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const activating = merchant.status !== "ACTIVE";
+  return (
+    <Dialog open onOpenChange={(o) => !o && onCancel()}>
+      <DialogContent className={`max-w-md ${noCloseClass}`}>
+        <DialogHeader>
+          <DialogTitle>
+            {activating ? "Activate" : "Deactivate"} "{merchant.name}"?
+          </DialogTitle>
+          <DialogDescription>
+            {activating
+              ? "The merchant will regain access to their dashboard and QR inventory."
+              : "The merchant will lose access to their dashboard. Their QR codes and data are preserved."}
+          </DialogDescription>
+        </DialogHeader>
+        {error && <ErrorBox message={error} />}
+        <DialogFooter>
+          <Button variant="outline" onClick={onCancel} disabled={pending}>
+            Cancel
+          </Button>
+          <Button
+            variant={activating ? "default" : "destructive"}
+            onClick={onConfirm}
+            disabled={pending}
+          >
+            <Power className="h-4 w-4" />{" "}
+            {pending
+              ? activating
+                ? "Activating…"
+                : "Deactivating…"
+              : activating
+                ? "Activate"
+                : "Deactivate"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function Merchants() {
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
-  const { data, isLoading, error, refetch } = useQuery({
+  const [toggling, setToggling] = useState<any>(null);
+  const [toggleError, setToggleError] = useState("");
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["admin", "merchants", page],
     queryFn: async () =>
       (await api.get("/admin/merchants", { params: { page, pageSize: 20 } }))
@@ -137,7 +194,12 @@ export default function Merchants() {
       api.patch(`/admin/merchants/${m.id}`, {
         status: m.status === "ACTIVE" ? "INACTIVE" : "ACTIVE",
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "merchants"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["admin", "merchants"] });
+      setToggling(null);
+      setToggleError("");
+    },
+    onError: (e) => setToggleError(errMsg(e)),
   });
 
   return (
@@ -148,12 +210,14 @@ export default function Merchants() {
         actions={
           <>
             <Button
-              size="icon"
               variant="outline"
-              aria-label="Refresh merchants"
               onClick={() => refetch()}
+              disabled={isFetching}
             >
-              <RefreshCw className="h-4 w-4" />
+              <RefreshCw
+                className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`}
+              />{" "}
+              {isFetching ? "Refreshing…" : "Refresh"}
             </Button>
             <Button onClick={() => setCreating(true)}>
               <Plus className="h-4 w-4" /> Create merchant
@@ -205,8 +269,10 @@ export default function Merchants() {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={toggle.isPending}
-                    onClick={() => toggle.mutate(m)}
+                    onClick={() => {
+                      setToggleError("");
+                      setToggling(m);
+                    }}
                   >
                     {m.status === "ACTIVE" ? "Deactivate" : "Activate"}
                   </Button>
@@ -230,6 +296,18 @@ export default function Merchants() {
         />
       </Card>
       {creating && <CreateDialog onClose={() => setCreating(false)} />}
+      {toggling && (
+        <ToggleStatusDialog
+          merchant={toggling}
+          pending={toggle.isPending}
+          error={toggleError}
+          onCancel={() => {
+            setToggling(null);
+            setToggleError("");
+          }}
+          onConfirm={() => toggle.mutate(toggling)}
+        />
+      )}
     </>
   );
 }

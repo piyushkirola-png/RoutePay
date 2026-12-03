@@ -116,6 +116,7 @@ model Session {
   tokenHash String    @unique
   expiresAt DateTime
   revokedAt DateTime?
+  rotatedAt DateTime?
   createdAt DateTime  @default(now())
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -134,7 +135,7 @@ model Merchant {
   allocations  QRAllocation[]
   transactions Transaction[]
   apiKeys      ApiKey[]
-  rate         MerchantRate?
+  rates        MerchantRate[]
   createdAt    DateTime                @default(now())
   updatedAt    DateTime                @updatedAt
 
@@ -142,18 +143,20 @@ model Merchant {
 }
 
 model MerchantRate {
-  id          String           @id @default(uuid())
-  merchantId  String           @unique
-  rateType    MerchantRateType @default(PERCENTAGE)
-  rateValue   Decimal          @db.Decimal(10, 2)
-  minimumAmount Decimal        @default(0) @db.Decimal(14, 2)
-  maximumAmount Decimal?       @db.Decimal(14, 2)
-  taxRate     Decimal          @default(0) @db.Decimal(5, 2)
-  description String?
-  activeFrom  DateTime         @default(now())
-  merchant    Merchant         @relation(fields: [merchantId], references: [id], onDelete: Cascade)
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  id            String           @id @default(uuid())
+  merchantId    String
+  rateType      MerchantRateType @default(PERCENTAGE)
+  rateValue     Decimal          @db.Decimal(10, 2)
+  minimumAmount Decimal          @default(0) @db.Decimal(14, 2)
+  maximumAmount Decimal?         @db.Decimal(14, 2)
+  taxRate       Decimal          @default(0) @db.Decimal(5, 2)
+  description   String?
+  activeFrom    DateTime         @default(now())
+  merchant      Merchant         @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([merchantId, minimumAmount])
 }
 
 model BusinessProfile {

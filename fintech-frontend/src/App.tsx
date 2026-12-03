@@ -21,7 +21,6 @@ import PayPage from "@/pages/public/PayPage";
 import MerchantRates from "@/pages/admin/MerchantRates";
 import MerchantRate from "@/pages/merchant/MerchantRate";
 
-// Route guards only shape navigation. The backend enforces every permission.
 function Guard({
   role,
   children,
@@ -52,6 +51,7 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Home />} />
       <Route path="/login" element={<Login />} />
+      <Route path="/pay/:qrIdentifier" element={<PayPage />} />
 
       <Route
         path="/admin"

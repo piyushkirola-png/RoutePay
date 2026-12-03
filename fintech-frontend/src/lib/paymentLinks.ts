@@ -21,11 +21,7 @@ export interface PaymentLinkStatus {
   } | null;
 }
 
-/**
- * Merchant-authenticated (session cookie) — generates a payment link for a specific QR.
- * The backend uses the merchant's API key that is created on the server side; from the
- * browser, the backend resolves the merchant from the session and uses their default key.
- */
+
 export async function generatePaymentLink(
   qrIdentifier: string,
   orderId: string,
@@ -39,10 +35,6 @@ export async function generatePaymentLink(
   return r.data;
 }
 
-/**
- * Public (no auth) — polled by the customer's browser on the /pay page.
- * Uses a plain fetch to avoid the auth interceptor (no token needed).
- */
 export async function getPaymentLinkStatus(
   qrIdentifier: string,
   orderId: string,

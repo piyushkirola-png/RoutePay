@@ -31,7 +31,6 @@ const EXT = {
 const upload = multer({
   storage: multer.diskStorage({
     destination: uploadDir,
-    // Random name, extension derived from the verified mime type, never from the client filename.
     filename: (_r, f, cb) => cb(null, randomUUID() + (EXT[f.mimetype] ?? "")),
   }),
   limits: { fileSize: env.MAX_UPLOAD_MB * 1024 * 1024, files: 1 },
@@ -175,7 +174,6 @@ adminQrRouter.post(
         req.body,
       );
 
-      // Fix 2 — a payment source must be validly linked to this merchant.
       if (b.paymentSourceId) {
         const link = await prisma.merchantPaymentSource.findFirst({
           where: {
@@ -200,7 +198,6 @@ adminQrRouter.post(
           merchantId: b.merchantId,
           paymentSourceId: b.paymentSourceId,
           imageKey: file.filename,
-          // Fix 1 — hash the raw buffer, not a latin1-mangled string.
           imageSha256: sha256(fs.readFileSync(file.path)),
           mimeType: file.mimetype,
           sizeBytes: file.size,
@@ -252,7 +249,6 @@ adminQrRouter.patch(
     });
     if (!before) throw new AppError(404, "NOT_FOUND", "QR not found");
 
-    // Fix 3a — if a new paymentSourceId is being set, verify ownership.
     if (b.paymentSourceId) {
       const link = await prisma.merchantPaymentSource.findFirst({
         where: {
@@ -270,9 +266,10 @@ adminQrRouter.patch(
         );
     }
 
-    // Fix 3b — upsert config so a QR with no config row doesn't crash PATCH.
     const configPatch =
-      b.durationSeconds !== undefined || b.maxTransactions !== undefined
+      b.durationSeconds !== undefined ||
+      b.maxTransactions !== undefined ||
+      b.routingPriority !== undefined
         ? {
             upsert: {
               create: {

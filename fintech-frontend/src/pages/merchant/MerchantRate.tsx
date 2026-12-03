@@ -1,51 +1,80 @@
 import { useQuery } from "@tanstack/react-query";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { PageHeader } from "@/components/common";
+import { Card } from "@/components/ui/card";
+import { EmptyRow, ErrorBox, PageHeader } from "@/components/common";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { api } from "@/lib/api";
 
+const inr = (v: any) =>
+  `₹${Number(v).toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+
 export default function MerchantRate() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ["merchant", "rate"],
     queryFn: async () => (await api.get("/merchant/rate/me")).data,
   });
-  const rate = data?.rate;
+  const items: any[] = data?.items ?? [];
   return (
     <>
       <PageHeader
-        title="Your rate"
-        description="Your commercial terms are set by RoutePay administration."
+        title="Your rates"
+        description="Your fee depends on the payment amount. These terms are set by RoutePay administration."
       />
-      <Card className="max-w-xl">
-        <CardHeader>
-          <CardTitle>Current pricing</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading…</p>
-          ) : rate ? (
-            <div className="space-y-2">
-              <p className="text-3xl font-bold">
-                {rate.rateValue}
-                {rate.rateType === "PERCENTAGE" ? "%" : " ₹"}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {rate.rateType === "PERCENTAGE"
-                  ? "Percentage fee per successful transaction"
-                  : "Fixed fee per successful transaction"}
-              </p>
-              {rate.description && (
-                <p className="rounded-md bg-muted p-3 text-sm">
-                  {rate.description}
-                </p>
-              )}
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Your rate has not been configured yet. Please contact RoutePay
-              support.
-            </p>
-          )}
-        </CardContent>
+      <Card className="max-w-3xl overflow-hidden">
+        {error && (
+          <div className="p-4">
+            <ErrorBox message="Could not load your rates." />
+          </div>
+        )}
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Payment amount</TableHead>
+              <TableHead>Fee type</TableHead>
+              <TableHead>Fee</TableHead>
+              <TableHead>Tax</TableHead>
+              <TableHead>Note</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.map((r) => (
+              <TableRow key={r.id}>
+                <TableCell className="whitespace-nowrap">
+                  {inr(r.minimumAmount)} –{" "}
+                  {r.maximumAmount == null ? "no limit" : inr(r.maximumAmount)}
+                </TableCell>
+                <TableCell>
+                  {r.rateType === "PERCENTAGE" ? "Percentage" : "Fixed"}
+                </TableCell>
+                <TableCell className="font-medium">
+                  {r.rateType === "PERCENTAGE"
+                    ? `${r.rateValue}%`
+                    : inr(r.rateValue)}
+                </TableCell>
+                <TableCell>
+                  {Number(r.taxRate ?? 0) ? `${r.taxRate}%` : "—"}
+                </TableCell>
+                <TableCell>{r.description ?? "—"}</TableCell>
+              </TableRow>
+            ))}
+            {!items.length && (
+              <EmptyRow
+                cols={5}
+                loading={isLoading}
+                text="Your rates have not been configured yet. Please contact RoutePay support."
+              />
+            )}
+          </TableBody>
+        </Table>
       </Card>
     </>
   );
